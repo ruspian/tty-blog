@@ -49,7 +49,7 @@ export async function save(input: unknown): Promise<Result> {
   const link = tags.map((name) => ({ where: { name }, create: { name } }));
   if (slug.endsWith(".md")) {
     const data = { title, content: body };
-    await db.post.upsert({ where: { slug }, create: { slug, ...data, tags: { connectOrCreate: link } }, update: { ...data, tags: { set: [], connectOrCreate: link } } });
+    await db.post.upsert({ where: { slug }, create: { slug, draft: true, ...data, tags: { connectOrCreate: link } }, update: { ...data, tags: { set: [], connectOrCreate: link } } });
   } else {
     const [first = "", ...rest] = body.split("\n");
     const url = z.string().url().startsWith("https://").safeParse(first);

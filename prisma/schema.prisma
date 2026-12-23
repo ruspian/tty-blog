@@ -10,6 +10,8 @@ model Post {
   slug      String   @unique
   title     String
   content   String
+  draft     Boolean  @default(false)
+  views     Int      @default(0)
   createdAt DateTime @default(now())
   tags      Tag[]
 }

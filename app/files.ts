@@ -27,7 +27,7 @@ export async function saveFile(slug: string, text: string): Promise<Result> {
 export async function touch(slug: string): Promise<Result> {
   if (!(await isAdmin())) return { ok: false, error: "akses ditolak, login dulu" };
   if (!valid(slug)) return { ok: false, error: "nama file tidak valid" };
-  if (slug.endsWith(".md")) await db.post.upsert({ where: { slug }, update: {}, create: { slug, title: slug, content: "" } });
+  if (slug.endsWith(".md")) await db.post.upsert({ where: { slug }, update: {}, create: { slug, title: slug, content: "", draft: true } });
   else await db.project.upsert({ where: { slug }, update: {}, create: { slug, name: slug, description: "" } });
   return { ok: true };
 }

@@ -5,10 +5,11 @@ import { isAdmin, login, logout, remove, save, type Result } from "@/app/admin";
 import { openFile, touch } from "@/app/files";
 import Nano from "./Nano";
 import { Doc, Help, Listing, Tree, Usage } from "./Output";
+import { runExtra, applyTheme, EXTRA } from "./extra";
 import Neofetch from "./Neofetch";
 import { WHOAMI } from "@/lib/profile";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "grep", "echo", "date", "uname"];
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, "date", "uname"];
 type Entry = { id: number; node: ReactNode };
 type Draft =
   | { kind: "mail"; email: string; subject?: string; body: string[] }
@@ -40,7 +41,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const nextId = useRef(1);
 
   useEffect(() => {
-    try { setCrt(localStorage.getItem("crt") === "on"); setSound(localStorage.getItem("sound") === "on"); } catch {}
+    try { applyTheme(localStorage.getItem("theme") ?? "monokai"); setCrt(localStorage.getItem("crt") === "on"); setSound(localStorage.getItem("sound") === "on"); } catch {}
   }, []);
   useEffect(() => { end.current?.previousElementSibling?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [log]);
 
@@ -85,7 +86,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
 
   const compose = async (d: Draft, line: string) => {
-    if (d.kind === "login") { setDraft(null); const res = await login(line); setAdmin(res.ok); return report(res, "Berhasil masuk. Coba: nano halo.md"); }
+    if (d.kind === "login") { setDraft(null); const res = await login(line); setAdmin(res.ok); setItems(await getCatalog()); return report(res, "Berhasil masuk. Coba: nano halo.md"); }
     if (d.kind === "rm") {
       setDraft(null);
       if (line.toLowerCase() !== "y") return print(<p className="text-dim">dibatalkan</p>);
@@ -124,10 +125,6 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "whoami": return print(<Doc source={WHOAMI} />);
       case "neofetch": return print(<Neofetch posts={items.filter((i) => i.kind === "post").length} projects={items.filter((i) => i.kind === "project").length} />);
       case "tree": return print(<Tree items={visible(items)} />);
-      case "grep": {
-        const q = rest.join(" ").toLowerCase();
-        return q ? print(<Listing items={items.filter((i) => `${i.slug} ${i.title} ${i.tags.join(" ")}`.toLowerCase().includes(q))} long />) : fail("cara pakai: grep <kata>");
-      }
       case "echo": return print(<p>{rest.join(" ")}</p>);
       case "date": return print(<p>{new Date().toLocaleString("id-ID", { dateStyle: "full", timeStyle: "medium" })}</p>);
       case "uname": return print(<p>{flags.includes("-a") ? "Terminal terminal 1.0 web monokai x86_64" : "Terminal"}</p>);
@@ -144,7 +141,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "pwd": return print(<p>{admin ? "/root" : "/home/guest"}/{cwd === "~" ? "" : cwd}</p>);
       case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
       case "login": return setDraft({ kind: "login" });
-      case "logout": await logout(); setAdmin(false); return print(<p className="text-dim">sudah keluar</p>);
+      case "logout": await logout(); setAdmin(false); setItems(await getCatalog()); return print(<p className="text-dim">sudah keluar</p>);
       case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
       case "nano": {
         if (!arg) return fail("cara pakai: nano <file>");
@@ -157,7 +154,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         return setItems(await getCatalog());
       }
       case "clear": return setLog([]);
-      default: return fail(`${cmd}: perintah tidak ditemukan. coba help`);
+      default: if (await runExtra(cmd, rest, items, print)) return; return fail(`${cmd}: perintah tidak ditemukan. coba help`);
     }
   };
 
