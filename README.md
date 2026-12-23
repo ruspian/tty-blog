@@ -4,7 +4,7 @@
 3. `npm install && npm run db:push && npm run db:seed && npm run dev`
 
 ## Admin (di terminal blog)
-`login` → `new judul.md` (artikel) / `new nama-proyek` → `rm <slug>` → `logout`
+`login` → `nano judul.md` (artikel) / `nano nama-proyek` → `rm <slug>` → `logout`
 
 ## Deploy
 Set `DATABASE_URL` dan `ADMIN_PASSWORD`, jalankan `npm run db:push` sekali, lalu `npm run build && npm start`.

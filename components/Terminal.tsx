@@ -6,7 +6,7 @@ import { openFile, touch } from "@/app/files";
 import Nano from "./Nano";
 import { Doc, Help, Listing } from "./Output";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm", "nano", "touch"];
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch"];
 const ABOUT = "# whoami\n\nDeveloper yang lebih suka prompt daripada navbar. Tab atau spasi? **Terserah formatter.**\n\nUbah `ABOUT` di `components/Terminal.tsx`.";
 type Entry = { id: number; node: ReactNode };
 type Draft =
@@ -60,7 +60,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
     if (arg === undefined) return COMMANDS;
-    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" || cmd === "new" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
   const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
@@ -82,7 +82,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
 
   const compose = async (d: Draft, line: string) => {
-    if (d.kind === "login") { setDraft(null); return report(await login(line), "Berhasil masuk. Coba: new halo.md"); }
+    if (d.kind === "login") { setDraft(null); return report(await login(line), "Berhasil masuk. Coba: nano halo.md"); }
     if (d.kind === "rm") {
       setDraft(null);
       if (line.toLowerCase() !== "y") return print(<p className="text-dim">dibatalkan</p>);
@@ -130,10 +130,6 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
       case "login": return setDraft({ kind: "login" });
       case "logout": await logout(); return print(<p className="text-dim">sudah keluar</p>);
-      case "new":
-        if (!arg) return fail("cara pakai: new <slug.md | slug-proyek>");
-        setDraft({ kind: "new", slug: arg, body: [] });
-        return print(<p className="text-dim">Slug yang sudah ada akan ditimpa. Baris berisi "." saja untuk menyimpan. Proyek: URL https di baris pertama jadi tautannya.</p>);
       case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
       case "nano": {
         if (!arg) return fail("cara pakai: nano <file>");
