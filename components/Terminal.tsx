@@ -5,20 +5,20 @@ import { login, logout, remove, save, type Result } from "@/app/admin";
 import { Doc, Help, Listing } from "./Output";
 
 const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm"];
-const ABOUT = "# whoami\n\nA developer who prefers a prompt to a navbar. Tabs or spaces? **Whatever the formatter says.**\n\nEdit `ABOUT` in `components/Terminal.tsx`.";
+const ABOUT = "# whoami\n\nDeveloper yang lebih suka prompt daripada navbar. Tab atau spasi? **Terserah formatter.**\n\nUbah `ABOUT` di `components/Terminal.tsx`.";
 type Entry = { id: number; node: ReactNode };
 type Draft =
   | { kind: "mail"; email: string; subject?: string; body: string[] }
   | { kind: "new"; slug: string; title?: string; tags?: string[]; body: string[] }
   | { kind: "login" }
   | { kind: "rm"; slug: string };
-const ask = (d: Draft): string => d.kind === "login" ? "Password:" : d.kind === "rm" ? `rm ${d.slug}? [y/N]`
-  : d.kind === "mail" ? (d.subject === undefined ? "Subject:" : ">")
-  : d.title === undefined ? "Title:" : d.tags === undefined ? "Tags (spaces):" : ">";
+const ask = (d: Draft): string => d.kind === "login" ? "Kata sandi:" : d.kind === "rm" ? `rm ${d.slug}? [y/N]`
+  : d.kind === "mail" ? (d.subject === undefined ? "Subjek:" : ">")
+  : d.title === undefined ? "Judul:" : d.tags === undefined ? "Tag (pisahkan spasi):" : ">";
 
 export default function Terminal({ initial }: { initial: Item[] }) {
   const [items, setItems] = useState(initial);
-  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <p>Welcome. Type <b className="text-purple">help</b> to begin.</p> }]);
+  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <p>Selamat datang. Ketik <b className="text-purple">help</b> untuk mulai.</p> }]);
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
   const [cwd, setCwd] = useState("~");
@@ -79,11 +79,11 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
 
   const compose = async (d: Draft, line: string) => {
-    if (d.kind === "login") { setDraft(null); return report(await login(line), "Logged in. Try: new hello.md"); }
+    if (d.kind === "login") { setDraft(null); return report(await login(line), "Berhasil masuk. Coba: new halo.md"); }
     if (d.kind === "rm") {
       setDraft(null);
-      if (line.toLowerCase() !== "y") return print(<p className="text-dim">aborted</p>);
-      report(await remove(d.slug), `removed ${d.slug}`);
+      if (line.toLowerCase() !== "y") return print(<p className="text-dim">dibatalkan</p>);
+      report(await remove(d.slug), `${d.slug} dihapus`);
       return setItems(await getCatalog());
     }
     if (d.kind === "mail" && d.subject === undefined) return setDraft({ ...d, subject: line });
@@ -94,11 +94,11 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     if (d.kind === "mail") {
       const res = await sendMail({ email: d.email, subject: d.subject, body });
       if (res.ok) setDraft(null);
-      return report(res, "Message saved. Thanks.");
+      return report(res, "Pesan tersimpan. Terima kasih.");
     }
     const res = await save({ slug: d.slug, title: d.title, tags: d.tags, body });
     if (res.ok) { setDraft(null); setItems(await getCatalog()); }
-    report(res, `saved ${d.slug}`);
+    report(res, `${d.slug} disimpan`);
   };
 
   const run = async (line: string) => {
@@ -107,18 +107,18 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "": return;
       case "help": case "man": return print(<Help />);
       case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} />); }
-      case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: no such file`); }
+      case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
       case "cd": {
         const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
-        return to === "~" || to === "projects" || tags.includes(to) ? setCwd(to) : fail(`cd: ${arg}: no such topic`);
+        return to === "~" || to === "projects" || tags.includes(to) ? setCwd(to) : fail(`cd: ${arg}: topik tidak ditemukan`);
       }
       case "whoami": return print(<Doc source={ABOUT} />);
       case "mail":
-        if (!/^\S+@\S+\.\S+$/.test(arg)) return fail("usage: mail <your-email>");
+        if (!/^\S+@\S+\.\S+$/.test(arg)) return fail("cara pakai: mail <email-kamu>");
         setDraft({ kind: "mail", email: arg, body: [] });
-        return print(<p className="text-dim">Type a subject, then the message. A line with only "." sends. Ctrl+C cancels.</p>);
+        return print(<p className="text-dim">Ketik subjek, lalu isi pesan. Baris berisi "." saja untuk mengirim. Ctrl+C untuk batal.</p>);
       case "sound": case "crt": {
-        if (arg !== "on" && arg !== "off") return fail(`usage: ${cmd} on|off`);
+        if (arg !== "on" && arg !== "off") return fail(`cara pakai: ${cmd} on|off`);
         (cmd === "crt" ? setCrt : setSound)(arg === "on");
         try { localStorage.setItem(cmd, arg); } catch {}
         return print(<p className="text-green">{cmd} {arg}</p>);
@@ -126,14 +126,14 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "pwd": return print(<p>/home/guest/{cwd === "~" ? "" : cwd}</p>);
       case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
       case "login": return setDraft({ kind: "login" });
-      case "logout": await logout(); return print(<p className="text-dim">logged out</p>);
+      case "logout": await logout(); return print(<p className="text-dim">sudah keluar</p>);
       case "new":
-        if (!arg) return fail("usage: new <slug.md | project-slug>");
+        if (!arg) return fail("cara pakai: new <slug.md | slug-proyek>");
         setDraft({ kind: "new", slug: arg, body: [] });
-        return print(<p className="text-dim">Saving an existing slug overwrites it. A line with only "." saves. Projects: an https URL on the first line becomes the link.</p>);
-      case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("usage: rm <slug>");
+        return print(<p className="text-dim">Slug yang sudah ada akan ditimpa. Baris berisi "." saja untuk menyimpan. Proyek: URL https di baris pertama jadi tautannya.</p>);
+      case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
       case "clear": return setLog([]);
-      default: return fail(`${cmd}: command not found. try help`);
+      default: return fail(`${cmd}: perintah tidak ditemukan. coba help`);
     }
   };
 
@@ -143,7 +143,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     print(<p><span className="text-green">{prompt}</span> {draft?.kind === "login" ? "" : line}</p>);
     if (!draft && line.trim()) { setHistory((h) => [...h, line]); setPos(history.length + 1); }
     try { await (draft ? compose(draft, line) : run(line)); }
-    catch { fail("I/O error: server or database unreachable. Run the command again."); }
+    catch { fail("Galat I/O: server atau database tidak bisa dihubungi. Jalankan lagi perintahnya."); }
     finally { setBusy(false); }
   };
 

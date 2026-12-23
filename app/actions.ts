@@ -35,13 +35,13 @@ export async function readDoc(input: string): Promise<Doc | null> {
 
 export async function sendMail(input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
   const parsed = mailSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  if (!parsed.success) return { ok: false, error: `input tidak valid: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}` };
   const since = new Date(Date.now() - 3_600_000);
   const [mine, all] = await Promise.all([
     db.message.count({ where: { email: parsed.data.email, createdAt: { gte: since } } }),
     db.message.count({ where: { createdAt: { gte: since } } }),
   ]);
-  if (mine >= 3 || all >= 30) return { ok: false, error: "rate limit reached, try again in an hour" };
+  if (mine >= 3 || all >= 30) return { ok: false, error: "batas pengiriman tercapai, coba lagi dalam satu jam" };
   await db.message.create({ data: parsed.data });
   return { ok: true };
 }

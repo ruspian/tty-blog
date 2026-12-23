@@ -22,10 +22,10 @@ export async function login(input: string): Promise<Result> {
   const key = secret();
   const now = Date.now();
   while (attempts[0] !== undefined && attempts[0] < now - 600_000) attempts.shift();
-  if (attempts.length >= 5) return { ok: false, error: "too many attempts, wait 10 minutes" };
+  if (attempts.length >= 5) return { ok: false, error: "terlalu banyak percobaan, tunggu 10 menit" };
   if (!key || !password.success || !same(sign(password.data, key), sign(key, key))) {
     attempts.push(now);
-    return { ok: false, error: "permission denied" };
+    return { ok: false, error: "akses ditolak" };
   }
   const exp = String(now + TTL);
   (await cookies()).set("tty_admin", `${exp}.${sign(exp, key)}`, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", maxAge: TTL / 1000 });
@@ -42,9 +42,9 @@ const entry = z.object({
 });
 
 export async function save(input: unknown): Promise<Result> {
-  if (!(await isAdmin())) return { ok: false, error: "permission denied" };
+  if (!(await isAdmin())) return { ok: false, error: "akses ditolak" };
   const parsed = entry.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  if (!parsed.success) return { ok: false, error: `input tidak valid: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}` };
   const { slug, title, tags, body } = parsed.data;
   const link = tags.map((name) => ({ where: { name }, create: { name } }));
   if (slug.endsWith(".md")) {
@@ -60,8 +60,8 @@ export async function save(input: unknown): Promise<Result> {
 }
 
 export async function remove(slug: string): Promise<Result> {
-  if (!(await isAdmin())) return { ok: false, error: "permission denied" };
+  if (!(await isAdmin())) return { ok: false, error: "akses ditolak" };
   const where = { slug: z.string().max(80).parse(slug) };
   const [a, b] = await db.$transaction([db.post.deleteMany({ where }), db.project.deleteMany({ where })]);
-  return a.count + b.count ? { ok: true } : { ok: false, error: "no such file" };
+  return a.count + b.count ? { ok: true } : { ok: false, error: "berkas tidak ditemukan" };
 }
