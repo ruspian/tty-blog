@@ -17,6 +17,7 @@ body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
 @media (prefers-reduced-motion: reduce) { .ghost, .man > * { animation: none; } }
 .md h1 { @apply text-xl font-bold text-pink my-3; } .md h2, .md h3 { @apply font-bold text-orange my-2; }
 .md p, .md ul, .md ol, .md table { @apply my-2; } .md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; }
+.md p, .md li { white-space: pre-line; }
 .md a { @apply text-cyan underline; } .md code { @apply text-yellow; } .md th, .md td { @apply border border-dim px-2; }
 .md pre { @apply bg-panel p-3 overflow-x-auto; } .md pre code { @apply text-fg; }
 .md .hljs-keyword, .md .hljs-selector-tag { color: var(--color-pink); }

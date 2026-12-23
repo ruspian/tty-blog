@@ -21,7 +21,8 @@ const MAN: [string, string][] = [
   ["cd <tag|projects|~>", "saring menurut topik"], ["whoami", "tentang saya"],
   ["mail <your-email>", "kirim pesan ke saya"], ["sound on|off", "suara ketikan"],
   ["crt on|off", "efek garis CRT"], ["clear", "bersihkan layar"], ["pwd / history", "posisi sekarang, riwayat perintah"],
-  ["login / logout", "masuk / keluar admin"], ["new <slug>", "tulis atau timpa (admin)"], ["rm <slug>", "hapus (admin)"],
+  ["login / logout", "masuk / keluar admin"], ["new <slug>", "tulis atau timpa (admin)"], ["nano <file>", "edit file (admin)"], ["touch <file>", "buat file kosong (admin)"],
+  ["rm <slug>", "hapus (admin)"],
 ];
 export function Help() {
   return <div className="man">{MAN.map(([c, d], n) => (

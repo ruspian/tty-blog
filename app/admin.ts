@@ -11,7 +11,7 @@ const secret = () => { const s = process.env.ADMIN_PASSWORD; return s && s.lengt
 const sign = (v: string, key: string) => createHmac("sha256", key).update(v).digest("hex");
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-async function isAdmin(): Promise<boolean> {
+export async function isAdmin(): Promise<boolean> {
   const key = secret();
   const [exp = "", mac = ""] = (await cookies()).get("tty_admin")?.value.split(".") ?? [];
   return !!key && Number(exp) > Date.now() && same(mac, sign(exp, key));
