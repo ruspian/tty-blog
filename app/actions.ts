@@ -1,6 +1,7 @@
 "use server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isAdmin } from "./admin";
 
 export type Item = { kind: "post" | "project"; slug: string; title: string; tags: string[] };
 export type Doc = { slug: string; markdown: string };
@@ -14,7 +15,7 @@ const mailSchema = z.object({
 
 export async function getCatalog(): Promise<Item[]> {
   const [posts, projects] = await Promise.all([
-    db.post.findMany({ include: { tags: true }, orderBy: { createdAt: "desc" } }),
+    db.post.findMany({ where: (await isAdmin()) ? {} : { draft: false }, include: { tags: true }, orderBy: { createdAt: "desc" } }),
     db.project.findMany({ include: { tags: true }, orderBy: { name: "asc" } }),
   ]);
   return [
@@ -28,7 +29,14 @@ export async function readDoc(input: string): Promise<Doc | null> {
   if (!parsed.success) return null;
   const slug = parsed.data;
   const post = await db.post.findUnique({ where: { slug } });
-  if (post) return { slug, markdown: post.content };
+  if (post) {
+    const admin = await isAdmin();
+    if (post.draft && !admin) return null;
+    if (!admin) await db.post.update({ where: { slug }, data: { views: { increment: 1 } } });
+    const date = post.createdAt.toLocaleDateString("id-ID", { dateStyle: "long" });
+    const minutes = Math.max(1, Math.ceil(post.content.split(/\s+/).length / 200));
+    return { slug, markdown: `> ${date} · ${minutes} menit baca · ${post.views} dibaca${post.draft ? " · DRAF" : ""}\n\n${post.content}` };
+  }
   const p = await db.project.findUnique({ where: { slug } });
   return p ? { slug, markdown: `# ${p.name}\n\n${p.description}${p.url ? `\n\n${p.url}` : ""}` } : null;
 }

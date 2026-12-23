@@ -37,6 +37,8 @@ const MAN: [string, string][] = [
   ["login / logout", "masuk / keluar admin"], ["ls -l", "daftar lengkap dengan judul dan tag"], ["neofetch", "info sistem"], ["tree", "tampilan pohon"],
   ["grep <kata>", "cari artikel atau proyek"], ["echo <teks>", "cetak teks"], ["date", "tanggal dan jam"], ["uname -a", "info kernel"],
   ["<perintah> --help", "bantuan per perintah"],
+  ["publish / unpublish <file>", "terbitkan atau jadikan draf (admin)"], ["inbox", "baca pesan masuk (admin)"],
+  ["theme <nama>", "monokai, dracula, gruvbox"], ["cowsay / fortune / matrix", "iseng"],
   ["nano <file>", "edit file (admin)"], ["touch <file>", "buat file kosong (admin)"],
   ["rm <slug>", "hapus (admin)"],
 ];
