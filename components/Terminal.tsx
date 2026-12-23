@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { getCatalog, readDoc, sendMail, type Item } from "@/app/actions";
-import { login, logout, remove, save, type Result } from "@/app/admin";
+import { isAdmin, login, logout, remove, save, type Result } from "@/app/admin";
 import { openFile, touch } from "@/app/files";
 import Nano from "./Nano";
-import { Doc, Help, Listing } from "./Output";
+import { Doc, Help, Listing, Tree, Usage } from "./Output";
+import Neofetch from "./Neofetch";
+import { WHOAMI } from "@/lib/profile";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm", "nano", "touch"];
-const ABOUT = "# whoami\n\nDeveloper yang lebih suka prompt daripada navbar. Tab atau spasi? **Terserah formatter.**\n\nUbah `ABOUT` di `components/Terminal.tsx`.";
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "grep", "echo", "date", "uname"];
 type Entry = { id: number; node: ReactNode };
 type Draft =
   | { kind: "mail"; email: string; subject?: string; body: string[] }
@@ -19,6 +20,8 @@ const ask = (d: Draft): string => d.kind === "login" ? "Kata sandi:" : d.kind ==
   : d.title === undefined ? "Judul:" : d.tags === undefined ? "Tag (pisahkan spasi):" : ">";
 
 export default function Terminal({ initial }: { initial: Item[] }) {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => { void isAdmin().then(setAdmin); }, []);
   const [items, setItems] = useState(initial);
   const [log, setLog] = useState<Entry[]>([{ id: 0, node: <p>Selamat datang. Ketik <b className="text-purple">help</b> untuk mulai.</p> }]);
   const [value, setValue] = useState("");
@@ -55,12 +58,12 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const set = (v: string) => { setValue(v); setCaret(v.length); };
   const tags = [...new Set(items.flatMap((i) => i.tags))];
   const visible = (all: Item[]) => cwd === "~" ? all : cwd === "projects" ? all.filter((i) => i.kind === "project") : all.filter((i) => i.tags.includes(cwd));
-  const prompt = draft ? ask(draft) : `guest@tty:${cwd}$`;
+  const prompt = draft ? ask(draft) : `${admin ? "root" : "guest"}@terminal:${cwd}${admin ? "#" : "$"}`;
 
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
     if (arg === undefined) return COMMANDS;
-    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" || cmd === "new" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
   const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
@@ -82,7 +85,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
 
   const compose = async (d: Draft, line: string) => {
-    if (d.kind === "login") { setDraft(null); return report(await login(line), "Berhasil masuk. Coba: new halo.md"); }
+    if (d.kind === "login") { setDraft(null); const res = await login(line); setAdmin(res.ok); return report(res, "Berhasil masuk. Coba: nano halo.md"); }
     if (d.kind === "rm") {
       setDraft(null);
       if (line.toLowerCase() !== "y") return print(<p className="text-dim">dibatalkan</p>);
@@ -105,17 +108,29 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   };
 
   const run = async (line: string) => {
-    const [cmd = "", arg = ""] = line.trim().split(/\s+/);
+    const [cmd = "", ...rest] = line.trim().split(/\s+/);
+    const flags = rest.filter((w) => w.startsWith("-"));
+    const arg = rest.find((w) => !w.startsWith("-")) ?? "";
+    if (COMMANDS.includes(cmd) && (flags.includes("--help") || flags.includes("-h"))) return print(<Usage name={cmd} />);
     switch (cmd) {
       case "": return;
       case "help": case "man": return print(<Help />);
-      case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} />); }
+      case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} long={flags.some((f) => f.includes("l"))} />); }
       case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
       case "cd": {
         const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
         return to === "~" || to === "projects" || tags.includes(to) ? setCwd(to) : fail(`cd: ${arg}: topik tidak ditemukan`);
       }
-      case "whoami": return print(<Doc source={ABOUT} />);
+      case "whoami": return print(<Doc source={WHOAMI} />);
+      case "neofetch": return print(<Neofetch posts={items.filter((i) => i.kind === "post").length} projects={items.filter((i) => i.kind === "project").length} />);
+      case "tree": return print(<Tree items={visible(items)} />);
+      case "grep": {
+        const q = rest.join(" ").toLowerCase();
+        return q ? print(<Listing items={items.filter((i) => `${i.slug} ${i.title} ${i.tags.join(" ")}`.toLowerCase().includes(q))} long />) : fail("cara pakai: grep <kata>");
+      }
+      case "echo": return print(<p>{rest.join(" ")}</p>);
+      case "date": return print(<p>{new Date().toLocaleString("id-ID", { dateStyle: "full", timeStyle: "medium" })}</p>);
+      case "uname": return print(<p>{flags.includes("-a") ? "Terminal terminal 1.0 web monokai x86_64" : "Terminal"}</p>);
       case "mail":
         if (!/^\S+@\S+\.\S+$/.test(arg)) return fail("cara pakai: mail <email-kamu>");
         setDraft({ kind: "mail", email: arg, body: [] });
@@ -126,14 +141,10 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         try { localStorage.setItem(cmd, arg); } catch {}
         return print(<p className="text-green">{cmd} {arg}</p>);
       }
-      case "pwd": return print(<p>/home/guest/{cwd === "~" ? "" : cwd}</p>);
+      case "pwd": return print(<p>{admin ? "/root" : "/home/guest"}/{cwd === "~" ? "" : cwd}</p>);
       case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
       case "login": return setDraft({ kind: "login" });
-      case "logout": await logout(); return print(<p className="text-dim">sudah keluar</p>);
-      case "new":
-        if (!arg) return fail("cara pakai: new <slug.md | slug-proyek>");
-        setDraft({ kind: "new", slug: arg, body: [] });
-        return print(<p className="text-dim">Slug yang sudah ada akan ditimpa. Baris berisi "." saja untuk menyimpan. Proyek: URL https di baris pertama jadi tautannya.</p>);
+      case "logout": await logout(); setAdmin(false); return print(<p className="text-dim">sudah keluar</p>);
       case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
       case "nano": {
         if (!arg) return fail("cara pakai: nano <file>");
