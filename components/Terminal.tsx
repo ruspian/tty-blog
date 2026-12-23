@@ -196,11 +196,11 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   return (
     <>
     {editing && <Nano slug={editing.slug} initial={editing.text} onClose={closeEditor} />}
-    <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus(); }}>
-      <div className="flex-1 space-y-2 overflow-y-auto p-4" role="log" aria-live="polite">
+    <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
+      <div className="flex-1 overflow-y-auto p-4"><div className="space-y-2" role="log" aria-live="polite">
         {log.map((e) => <div key={e.id}>{e.node}</div>)}<div ref={end} />
       </div>
-      <div className="flex gap-2 bg-panel p-4">
+      <div className="flex gap-2 pt-2">
         <label htmlFor="tty" className="text-green">{prompt}</label>
         <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-all">
           <div aria-hidden>
@@ -215,6 +215,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
             onChange={(e) => { setValue(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)} onKeyDown={onKey} />
         </div>
+      </div>
       </div>
     </main>
     </>
