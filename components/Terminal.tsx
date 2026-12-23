@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { getCatalog, readDoc, sendMail, type Item } from "@/app/actions";
 import { login, logout, remove, save, type Result } from "@/app/admin";
+import { openFile, touch } from "@/app/files";
+import Nano from "./Nano";
 import { Doc, Help, Listing } from "./Output";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm"];
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm", "nano", "touch"];
 const ABOUT = "# whoami\n\nDeveloper yang lebih suka prompt daripada navbar. Tab atau spasi? **Terserah formatter.**\n\nUbah `ABOUT` di `components/Terminal.tsx`.";
 type Entry = { id: number; node: ReactNode };
 type Draft =
@@ -26,6 +28,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const [pos, setPos] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ slug: string; text: string } | null>(null);
   const [crt, setCrt] = useState(false);
   const [sound, setSound] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -36,7 +39,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   useEffect(() => {
     try { setCrt(localStorage.getItem("crt") === "on"); setSound(localStorage.getItem("sound") === "on"); } catch {}
   }, []);
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [log]);
+  useEffect(() => { end.current?.previousElementSibling?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [log]);
 
   useEffect(() => {
     const open = () => {
@@ -57,7 +60,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
     if (arg === undefined) return COMMANDS;
-    const args = cmd === "cat" || cmd === "rm" || cmd === "new" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" || cmd === "new" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
   const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
@@ -132,6 +135,16 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         setDraft({ kind: "new", slug: arg, body: [] });
         return print(<p className="text-dim">Slug yang sudah ada akan ditimpa. Baris berisi "." saja untuk menyimpan. Proyek: URL https di baris pertama jadi tautannya.</p>);
       case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
+      case "nano": {
+        if (!arg) return fail("cara pakai: nano <file>");
+        const res = await openFile(arg);
+        return res.ok ? setEditing({ slug: arg, text: res.text }) : fail(res.error);
+      }
+      case "touch": {
+        const res = await touch(arg);
+        if (!res.ok) return fail(res.error);
+        return setItems(await getCatalog());
+      }
       case "clear": return setLog([]);
       default: return fail(`${cmd}: perintah tidak ditemukan. coba help`);
     }
@@ -163,7 +176,15 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     }
   };
 
+  const closeEditor = (saved: boolean) => {
+    setEditing(null);
+    if (saved) void getCatalog().then(setItems);
+    setTimeout(() => input.current?.focus());
+  };
+
   return (
+    <>
+    {editing && <Nano slug={editing.slug} initial={editing.text} onClose={closeEditor} />}
     <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus(); }}>
       <div className="flex-1 space-y-2 overflow-y-auto p-4" role="log" aria-live="polite">
         {log.map((e) => <div key={e.id}>{e.node}</div>)}<div ref={end} />
@@ -185,5 +206,6 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         </div>
       </div>
     </main>
+    </>
   );
 }
