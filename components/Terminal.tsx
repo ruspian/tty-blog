@@ -1,0 +1,189 @@
+"use client";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { getCatalog, readDoc, sendMail, type Item } from "@/app/actions";
+import { login, logout, remove, save, type Result } from "@/app/admin";
+import { Doc, Help, Listing } from "./Output";
+
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "new", "rm"];
+const ABOUT = "# whoami\n\nA developer who prefers a prompt to a navbar. Tabs or spaces? **Whatever the formatter says.**\n\nEdit `ABOUT` in `components/Terminal.tsx`.";
+type Entry = { id: number; node: ReactNode };
+type Draft =
+  | { kind: "mail"; email: string; subject?: string; body: string[] }
+  | { kind: "new"; slug: string; title?: string; tags?: string[]; body: string[] }
+  | { kind: "login" }
+  | { kind: "rm"; slug: string };
+const ask = (d: Draft): string => d.kind === "login" ? "Password:" : d.kind === "rm" ? `rm ${d.slug}? [y/N]`
+  : d.kind === "mail" ? (d.subject === undefined ? "Subject:" : ">")
+  : d.title === undefined ? "Title:" : d.tags === undefined ? "Tags (spaces):" : ">";
+
+export default function Terminal({ initial }: { initial: Item[] }) {
+  const [items, setItems] = useState(initial);
+  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <p>Welcome. Type <b className="text-purple">help</b> to begin.</p> }]);
+  const [value, setValue] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [cwd, setCwd] = useState("~");
+  const [history, setHistory] = useState<string[]>([]);
+  const [pos, setPos] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [crt, setCrt] = useState(false);
+  const [sound, setSound] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const audio = useRef<AudioContext | null>(null);
+  const nextId = useRef(1);
+
+  useEffect(() => {
+    try { setCrt(localStorage.getItem("crt") === "on"); setSound(localStorage.getItem("sound") === "on"); } catch {}
+  }, []);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [log]);
+
+  useEffect(() => {
+    const open = () => {
+      const slug = location.hash.slice(1);
+      if (slug) void readDoc(slug).then((d) => { if (d) setLog((l) => [...l, { id: nextId.current++, node: <Doc source={d.markdown} /> }]); });
+    };
+    open(); window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
+
+  const print = (node: ReactNode) => setLog((l) => [...l, { id: nextId.current++, node }]);
+  const fail = (text: string) => print(<p className="text-pink">{text}</p>);
+  const set = (v: string) => { setValue(v); setCaret(v.length); };
+  const tags = [...new Set(items.flatMap((i) => i.tags))];
+  const visible = (all: Item[]) => cwd === "~" ? all : cwd === "projects" ? all.filter((i) => i.kind === "project") : all.filter((i) => i.tags.includes(cwd));
+  const prompt = draft ? ask(draft) : `guest@tty:${cwd}$`;
+
+  const candidates = (): string[] => {
+    const [cmd, arg] = value.split(" ");
+    if (arg === undefined) return COMMANDS;
+    const args = cmd === "cat" || cmd === "rm" || cmd === "new" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    return args.map((a) => `${cmd} ${a}`);
+  };
+  const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
+  const ghost = caret === value.length ? (matches[0]?.slice(value.length) ?? "") : "";
+
+  const shown = draft?.kind === "login" ? "*".repeat(value.length) : value;
+
+  const click = () => {
+    if (!sound) return;
+    const ctx = (audio.current ??= new AudioContext());
+    void ctx.resume();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = "square"; osc.frequency.value = 180 + Math.random() * 60;
+    gain.gain.setValueAtTime(0.025, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.03);
+    osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.03);
+  };
+
+  const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
+
+  const compose = async (d: Draft, line: string) => {
+    if (d.kind === "login") { setDraft(null); return report(await login(line), "Logged in. Try: new hello.md"); }
+    if (d.kind === "rm") {
+      setDraft(null);
+      if (line.toLowerCase() !== "y") return print(<p className="text-dim">aborted</p>);
+      report(await remove(d.slug), `removed ${d.slug}`);
+      return setItems(await getCatalog());
+    }
+    if (d.kind === "mail" && d.subject === undefined) return setDraft({ ...d, subject: line });
+    if (d.kind === "new" && d.title === undefined) return setDraft({ ...d, title: line });
+    if (d.kind === "new" && d.tags === undefined) return setDraft({ ...d, tags: line.toLowerCase().split(/\s+/).filter(Boolean) });
+    if (line !== ".") return setDraft({ ...d, body: [...d.body, line] });
+    const body = d.body.join("\n");
+    if (d.kind === "mail") {
+      const res = await sendMail({ email: d.email, subject: d.subject, body });
+      if (res.ok) setDraft(null);
+      return report(res, "Message saved. Thanks.");
+    }
+    const res = await save({ slug: d.slug, title: d.title, tags: d.tags, body });
+    if (res.ok) { setDraft(null); setItems(await getCatalog()); }
+    report(res, `saved ${d.slug}`);
+  };
+
+  const run = async (line: string) => {
+    const [cmd = "", arg = ""] = line.trim().split(/\s+/);
+    switch (cmd) {
+      case "": return;
+      case "help": case "man": return print(<Help />);
+      case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} />); }
+      case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: no such file`); }
+      case "cd": {
+        const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
+        return to === "~" || to === "projects" || tags.includes(to) ? setCwd(to) : fail(`cd: ${arg}: no such topic`);
+      }
+      case "whoami": return print(<Doc source={ABOUT} />);
+      case "mail":
+        if (!/^\S+@\S+\.\S+$/.test(arg)) return fail("usage: mail <your-email>");
+        setDraft({ kind: "mail", email: arg, body: [] });
+        return print(<p className="text-dim">Type a subject, then the message. A line with only "." sends. Ctrl+C cancels.</p>);
+      case "sound": case "crt": {
+        if (arg !== "on" && arg !== "off") return fail(`usage: ${cmd} on|off`);
+        (cmd === "crt" ? setCrt : setSound)(arg === "on");
+        try { localStorage.setItem(cmd, arg); } catch {}
+        return print(<p className="text-green">{cmd} {arg}</p>);
+      }
+      case "pwd": return print(<p>/home/guest/{cwd === "~" ? "" : cwd}</p>);
+      case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
+      case "login": return setDraft({ kind: "login" });
+      case "logout": await logout(); return print(<p className="text-dim">logged out</p>);
+      case "new":
+        if (!arg) return fail("usage: new <slug.md | project-slug>");
+        setDraft({ kind: "new", slug: arg, body: [] });
+        return print(<p className="text-dim">Saving an existing slug overwrites it. A line with only "." saves. Projects: an https URL on the first line becomes the link.</p>);
+      case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("usage: rm <slug>");
+      case "clear": return setLog([]);
+      default: return fail(`${cmd}: command not found. try help`);
+    }
+  };
+
+  const submit = async () => {
+    const line = value;
+    set(""); setBusy(true);
+    print(<p><span className="text-green">{prompt}</span> {draft?.kind === "login" ? "" : line}</p>);
+    if (!draft && line.trim()) { setHistory((h) => [...h, line]); setPos(history.length + 1); }
+    try { await (draft ? compose(draft, line) : run(line)); }
+    catch { fail("I/O error: server or database unreachable. Run the command again."); }
+    finally { setBusy(false); }
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    click();
+    if (e.key === "Enter" && !busy && !e.nativeEvent.isComposing) void submit();
+    else if (e.key === "Tab" && !e.shiftKey && matches[0]) {
+      e.preventDefault();
+      set(matches[0]);
+      if (matches.length > 1) print(<p className="text-dim">{matches.join("   ")}</p>);
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !draft) {
+      e.preventDefault();
+      const p = Math.max(0, Math.min(history.length, pos + (e.key === "ArrowUp" ? -1 : 1)));
+      setPos(p); set(history[p] ?? "");
+    } else if (e.ctrlKey && e.key === "c" && input.current?.selectionStart === input.current?.selectionEnd) {
+      setDraft(null); set(""); print(<p className="text-dim">^C</p>);
+    }
+  };
+
+  return (
+    <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus(); }}>
+      <div className="flex-1 space-y-2 overflow-y-auto p-4" role="log" aria-live="polite">
+        {log.map((e) => <div key={e.id}>{e.node}</div>)}<div ref={end} />
+      </div>
+      <div className="flex gap-2 bg-panel p-4">
+        <label htmlFor="tty" className="text-green">{prompt}</label>
+        <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-all">
+          <div aria-hidden>
+            {shown.slice(0, caret)}
+            <span className="cursor">{shown[caret] ?? ghost[0] ?? " "}</span>
+            {shown.slice(caret + 1)}
+            <span className="ghost">{ghost.slice(1)}</span>
+          </div>
+          <input id="tty" type={draft?.kind === "login" ? "password" : "text"} ref={input} autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false}
+            className="absolute inset-0 w-full bg-transparent text-transparent caret-transparent outline-none"
+            value={value}
+            onChange={(e) => { setValue(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)} onKeyDown={onKey} />
+        </div>
+      </div>
+    </main>
+  );
+}

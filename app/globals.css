@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@theme {
+  --color-bg: #2d2a2e; --color-panel: #221f22; --color-fg: #fcfcfa; --color-dim: #727072;
+  --color-pink: #ff6188; --color-orange: #fc9867; --color-yellow: #ffd866;
+  --color-green: #a9dc76; --color-cyan: #78dce8; --color-purple: #ab9df2;
+  --font-mono: var(--font-jb), ui-monospace, monospace;
+}
+body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
+.cursor { animation: blink 1.06s step-end infinite; @apply bg-fg text-bg; }
+.ghost { color: var(--color-dim); animation: flicker 2.4s steps(1) infinite; }
+.man > * { animation: scroll-in .25s both; animation-delay: calc(var(--i) * 70ms); }
+.crt::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  background: repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / .18) 2px 3px); }
+@keyframes blink { 50% { background: transparent; color: var(--color-fg); } }
+@keyframes flicker { 45% { opacity: .7; } 50% { opacity: 1; } 80% { opacity: .8; } }
+@keyframes scroll-in { from { opacity: 0; transform: translateY(1em); } }
+@media (prefers-reduced-motion: reduce) { .ghost, .man > * { animation: none; } }
+.md h1 { @apply text-xl font-bold text-pink my-3; } .md h2, .md h3 { @apply font-bold text-orange my-2; }
+.md p, .md ul, .md ol, .md table { @apply my-2; } .md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; }
+.md a { @apply text-cyan underline; } .md code { @apply text-yellow; } .md th, .md td { @apply border border-dim px-2; }
+.md pre { @apply bg-panel p-3 overflow-x-auto; } .md pre code { @apply text-fg; }
+.md .hljs-keyword, .md .hljs-selector-tag { color: var(--color-pink); }
+.md .hljs-string { color: var(--color-yellow); } .md .hljs-title { color: var(--color-green); }
+.md .hljs-number, .md .hljs-literal { color: var(--color-purple); }
+.md .hljs-type, .md .hljs-built_in { color: var(--color-cyan); }
+.md .hljs-params, .md .hljs-attr { color: var(--color-orange); } .md .hljs-comment { color: var(--color-dim); }
