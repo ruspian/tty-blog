@@ -39,6 +39,9 @@ const MAN: [string, string][] = [
   ["<perintah> --help", "bantuan per perintah"],
   ["publish / unpublish <file>", "terbitkan atau jadikan draf (admin)"], ["inbox", "baca pesan masuk (admin)"],
   ["theme <nama>", "monokai, dracula, gruvbox"], ["cowsay / fortune / matrix", "iseng"],
+  ["head / tail / wc <file>", "baca sebagian, hitung"], ["less <file>", "baca per layar, q keluar"], ["find <kata>", "cari nama file"],
+  ["a | grep x", "pipe"], ["a && b ; c", "sambung perintah"], ["alias x='...'", "nama pendek, !! ulangi"], ["man <perintah>", "panduan satu perintah"],
+  ["Ctrl+L/A/E/U/R", "bersih, awal, akhir, hapus, cari riwayat"],
   ["nano <file>", "edit file (admin)"], ["touch <file>", "buat file kosong (admin)"],
   ["rm <slug>", "hapus (admin)"],
 ];
