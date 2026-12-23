@@ -42,9 +42,10 @@ const MAN: [string, string][] = [
   ["nano <file>", "edit file (admin)"], ["touch <file>", "buat file kosong (admin)"],
   ["rm <slug>", "hapus (admin)"],
 ];
-export function Help() {
-  return <div className="man">{MAN.map(([c, d], n) => (
+export function Help({ admin = false }: { admin?: boolean }) {
+  const list = MAN.filter(([, d]) => admin || !d.includes("admin"));
+  return <div className="man">{list.map(([c, d], n) => (
     <p key={c} style={{ "--i": n } as React.CSSProperties} className="grid sm:grid-cols-[24ch_1fr]">
       <b className="text-purple">{c}</b><span>{d}</span></p>))}
-    <p style={{ "--i": MAN.length } as React.CSSProperties} className="text-dim">Tab melengkapi, ↑/↓ membuka riwayat, Ctrl+C membatalkan.</p></div>;
+    <p style={{ "--i": list.length } as React.CSSProperties} className="text-dim">Tab melengkapi, ↑/↓ membuka riwayat, Ctrl+C membatalkan.</p></div>;
 }

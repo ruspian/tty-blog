@@ -63,7 +63,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
 
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
-    if (arg === undefined) return COMMANDS;
+    if (arg === undefined) return COMMANDS.filter((c) => admin || !["logout", "new", "rm", "nano", "touch", "publish", "unpublish", "inbox"].includes(c));
     const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
@@ -115,7 +115,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     if (COMMANDS.includes(cmd) && (flags.includes("--help") || flags.includes("-h"))) return print(<Usage name={cmd} />);
     switch (cmd) {
       case "": return;
-      case "help": case "man": return print(<Help />);
+      case "help": case "man": return print(<Help admin={admin} />);
       case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} long={flags.some((f) => f.includes("l"))} />); }
       case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
       case "cd": {
