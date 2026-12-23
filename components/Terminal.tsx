@@ -7,12 +7,14 @@ import Nano from "./Nano";
 import { Doc, Help, Listing, Tree, Usage } from "./Output";
 import { runExtra, applyTheme, EXTRA } from "./extra";
 import { pipeline, suggest, SHELL } from "@/lib/shell";
+import { listFolders, mkdir, transfer, removeDir } from "@/app/fs";
+import { base, parent, resolve } from "@/lib/path";
 import Less from "./Less";
 import Boot from "./Boot";
 import Neofetch from "./Neofetch";
 import { WHOAMI } from "@/lib/profile";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, ...SHELL, "alias", "unalias", "date", "uname"];
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, ...SHELL, "alias", "unalias", "mkdir", "mv", "cp", "date", "uname"];
 type Entry = { id: number; node: ReactNode };
 type Draft =
   | { kind: "mail"; email: string; subject?: string; body: string[] }
@@ -31,6 +33,8 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
   const [cwd, setCwd] = useState("~");
+  const [folders, setFolders] = useState<string[]>([]);
+  useEffect(() => { void listFolders().then(setFolders); }, []);
   const cwdRef = useRef("~");
   const failed = useRef(false);
   const aliases = useRef<Map<string, string>>(new Map([["ll", "ls -l"]]));
@@ -72,16 +76,19 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   useEffect(() => { try { if (history.length) localStorage.setItem("history", JSON.stringify(history.slice(-200))); } catch {} }, [history]);
   const set = (v: string) => { setValue(v); setCaret(v.length); };
   const tags = [...new Set(items.flatMap((i) => i.tags))];
+  const here = (list: string[] = folders) => (list.includes(cwdRef.current) ? cwdRef.current : "");
   const visible = (all: Item[]) => {
     const dir = cwdRef.current;
-    return dir === "~" ? all : dir === "projects" ? all.filter((i) => i.kind === "project") : all.filter((i) => i.tags.includes(dir));
+    if (dir === "projects") return all.filter((i) => i.kind === "project");
+    if (dir === "~" || folders.includes(dir)) return all.filter((i) => parent(i.slug) === here());
+    return all.filter((i) => i.tags.includes(dir));
   };
   const prompt = draft ? ask(draft) : `${admin ? "root" : "guest"}@terminal:${cwd}${admin ? "#" : "$"}`;
 
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
     if (arg === undefined) return COMMANDS.filter((c) => admin || !["logout", "new", "rm", "nano", "touch", "publish", "unpublish", "inbox"].includes(c));
-    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? [...items.map((i) => i.slug), ...folders].map((s) => (here() && s.startsWith(`${here()}/`) ? s.slice(here().length + 1) : s)) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
   const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
@@ -134,7 +141,17 @@ export default function Terminal({ initial }: { initial: Item[] }) {
       case "": return;
       case "man": if (arg) return print(<Usage name={arg} />);
       case "help": return print(<Help admin={admin} />);
-      case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} long={flags.some((f) => f.includes("l"))} />); }
+      case "ls": {
+        const [all, dirs] = await Promise.all([getCatalog(), listFolders()]);
+        setItems(all); setFolders(dirs);
+        const target = arg ? resolve(here(dirs), arg) : here(dirs);
+        if (arg && target && !dirs.includes(target)) return fail(`ls: ${arg}: folder tidak ditemukan`);
+        const filtered = !arg && cwdRef.current !== "~" && !dirs.includes(cwdRef.current);
+        const files = filtered ? visible(all) : all.filter((i) => parent(i.slug) === target).map((i) => ({ ...i, slug: base(i.slug) }));
+        const subdirs = filtered ? [] : dirs.filter((d) => parent(d) === target);
+        if (subdirs.length) print(<p className="text-cyan">{subdirs.map((d) => `📂 ${base(d)}/`).join("   ")}</p>);
+        return files.length || !subdirs.length ? print(<Listing items={files} long={flags.some((f) => f.includes("l"))} />) : undefined;
+      }
       case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
       case "cd": {
         const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
@@ -187,11 +204,31 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     }
     if (cmd === "unalias") return void aliases.current.delete(rest[0] ?? "");
     if ((line.includes("|") || SHELL.includes(cmd)) && !rest.includes("--help")) {
-      const out = await pipeline(line, visible(items), history);
+      const out = await pipeline(line.split(/\s+/).map((w) => (items.some((i) => i.slug === resolve(here(), w)) ? resolve(here(), w) : w)).join(" "), visible(items), history);
       if ("error" in out) return fail(out.error);
       return out.page ? setPager(out.text) : print(<pre className="whitespace-pre-wrap">{out.text}</pre>);
     }
-    await run(line);
+    const args = rest.filter((a) => !a.startsWith("-"));
+    const dirs = await listFolders();
+    setFolders(dirs);
+    const at = (a: string) => resolve(here(dirs), a);
+    if (cmd === "cd" && args[0]) {
+      const to = at(args[0]);
+      if (to === "" || dirs.includes(to)) { cwdRef.current = to || "~"; return setCwd(to || "~"); }
+    }
+    if (["mkdir", "mv", "cp"].includes(cmd) || (cmd === "rm" && rest.some((a) => /^-\w*r/.test(a)))) {
+      const [a, b] = args;
+      if (!a || ((cmd === "mv" || cmd === "cp") && !b)) return fail(`cara pakai: ${cmd === "rm" ? "rm -rf <folder>" : cmd === "mkdir" ? "mkdir <folder>" : `${cmd} <asal> <tujuan>`}`);
+      if (cmd === "rm" && !rest.some((f) => /^-\w*f/.test(f))) return fail(`rm: menghapus folder beserta isinya butuh: rm -rf ${a}`);
+      const res = cmd === "mkdir" ? await mkdir(at(a)) : cmd === "rm" ? await removeDir(at(a)) : await transfer(at(a), at(b ?? ""), cmd === "cp");
+      if (!res.ok) return fail(res.error);
+      setItems(await getCatalog());
+      return setFolders(await listFolders());
+    }
+    const known = new Set(items.map((i) => i.slug));
+    const creates = cmd === "nano" || cmd === "touch";
+    const full = cmd === "echo" || cmd === "ls" || cmd === "cd" ? line : line.split(/\s+/).map((w, i) => (i && !w.startsWith("-") && w !== "|" && (creates || known.has(at(w))) ? at(w) : w)).join(" ");
+    await run(full);
   };
 
   const execute = async (raw: string) => {

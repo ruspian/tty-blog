@@ -4,8 +4,8 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Doc } from "@/components/Output";
 
-type Props = { params: Promise<{ slug: string }> };
-const find = async (params: Props["params"]) => db.post.findFirst({ where: { slug: (await params).slug, draft: false } });
+type Props = { params: Promise<{ slug: string[] }> };
+const find = async (params: Props["params"]) => db.post.findFirst({ where: { slug: (await params).slug.map(decodeURIComponent).join("/"), draft: false } });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = await find(params);

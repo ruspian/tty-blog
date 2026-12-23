@@ -42,6 +42,7 @@ const MAN: [string, string][] = [
   ["head / tail / wc <file>", "baca sebagian, hitung"], ["less <file>", "baca per layar, q keluar"], ["find <kata>", "cari nama file"],
   ["a | grep x", "pipe"], ["a && b ; c", "sambung perintah"], ["alias x='...'", "nama pendek, !! ulangi"], ["man <perintah>", "panduan satu perintah"],
   ["Ctrl+L/A/E/U/R", "bersih, awal, akhir, hapus, cari riwayat"],
+  ["mkdir <folder>", "buat folder (admin)"], ["mv / cp <asal> <tujuan>", "pindah atau salin (admin)"], ["rm -rf <folder>", "hapus folder (admin)"],
   ["nano <file>", "edit file (admin)"], ["touch <file>", "buat file kosong (admin)"],
   ["rm <slug>", "hapus (admin)"],
 ];
