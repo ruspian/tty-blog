@@ -77,10 +77,10 @@ function find(io: Io): Result {
   return { out: out.join("\n") || undefined };
 }
 
-async function cat(io: Io): Promise<Result> {
+async function glow(io: Io): Promise<Result> {
   const { flags, rest } = options(io.args);
   if (!rest.length || flags.size || io.piped) {
-    const { texts, err } = await input(io, "cat", rest, !io.piped);
+    const { texts, err } = await input(io, "glow", rest, !io.piped);
     const all = texts.map((t) => t.text).join("\n");
     const out = flags.has("n") ? lines(all).map((l, i) => `${String(i + 1).padStart(6)}  ${l}`).join("\n") : all;
     return { err, out: texts.length ? out : undefined };
@@ -91,7 +91,7 @@ async function cat(io: Io): Promise<Result> {
     const path = at(io, file);
     const doc = io.ctx.vfs().isDir(path) ? null : await readDoc(path, true);
     if (doc) docs.push(doc);
-    else errors.push(`cat: ${file}: ${io.ctx.vfs().isDir(path) ? "adalah folder" : "berkas tidak ditemukan"}`);
+    else errors.push(`glow: ${file}: ${io.ctx.vfs().isDir(path) ? "adalah folder" : "berkas tidak ditemukan"}`);
   }
   return {
     err: errors.join("\n") || undefined,
@@ -125,7 +125,7 @@ async function grep(io: Io): Promise<Result> {
 export const FS: Command[] = [
   { name: "ls", usage: "ls [-l1tr] [folder...]", desc: "daftar isi folder", flags: ["-l", "-a", "-1", "-t", "-r"], complete: "path", run: ls },
   {
-    name: "cd", usage: "cd [folder|-]", desc: "pindah folder", complete: "dir",
+    name: "cd", usage: "cd [folder|-]", desc: "pindah directory", complete: "dir",
     run: (io) => {
       const [target = "~", extra] = io.args;
       if (extra !== undefined) return { err: "cd: terlalu banyak argumen" };
@@ -150,7 +150,7 @@ export const FS: Command[] = [
     },
   },
   { name: "find", usage: "find [folder] [-name pola] [-type f|d]", desc: "cari nama berkas", flags: ["-name", "-type"], complete: "path", run: find },
-  { name: "cat", usage: "cat [-n] <berkas...>", desc: "baca artikel atau proyek", flags: ["-n"], complete: "path", run: cat },
+  { name: "glow", usage: "glow [-n] <berkas...>", desc: "baca artikel", flags: ["-n"], complete: "path", run: glow },
   {
     name: "less", usage: "less [berkas]", desc: "baca per layar (q keluar, / cari)", complete: "path",
     run: async (io) => {

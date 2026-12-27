@@ -37,7 +37,7 @@ export async function getCatalog(): Promise<Item[]> {
   ];
 }
 
-/** count = true hanya saat artikel benar-benar dibaca (cat/less). */
+/** count = true hanya saat artikel benar-benar dibaca (glow/less). */
 export async function readDoc(input: string, count = false): Promise<Doc | null> {
   const parsed = slugSchema.safeParse(input);
   if (!parsed.success) return null;
