@@ -1,5 +1,6 @@
 import { formatDate, PROFILE, SITE } from "@/lib/profile";
 import { applyTheme, THEME_NAMES } from "../theme";
+import { PROMPT_THEMES } from "../Prompt";
 import { Help } from "../Output";
 import { options } from "./util";
 import type { Command, Io } from "./types";
@@ -89,6 +90,10 @@ export const SYSTEM: Command[] = [
   {
     name: "theme", usage: `theme ${THEME_NAMES.join("|")}`, desc: "ganti warna", complete: THEME_NAMES,
     run: (io) => (applyTheme(io.args[0] ?? "") ? {} : { err: `cara pakai: theme ${THEME_NAMES.join("|")}` }),
+  },
+  {
+    name: "zsh-theme", usage: `zsh-theme ${PROMPT_THEMES.join("|")}`, desc: "ganti gaya prompt", complete: PROMPT_THEMES,
+    run: (io) => (io.ctx.promptTheme(io.args[0] ?? "") ? {} : { err: `cara pakai: zsh-theme ${PROMPT_THEMES.join("|")}` }),
   },
   toggle("sound", "suara ketikan"),
   toggle("crt", "efek garis CRT"),

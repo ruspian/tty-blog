@@ -12,5 +12,8 @@
 Nama tanpa `.md` dianggap proyek; URL https di baris pertama isi menjadi tautannya.
 Nama `projects` dan `tags` dipakai folder virtual.
 
+## Gaya zsh
+`→` menerima saran dari riwayat, `↑` mencari sesuai awalan, `z kata` melompat ke folder, `..` naik, `zsh-theme robbyrussell|bash|minimal` mengganti prompt.
+
 ## Tab
-Ketik beberapa huruf lalu Tab: perintah, opsi, berkas, folder, tema. Kalau ada beberapa pilihan, semuanya ditampilkan.
+Ketik beberapa huruf lalu Tab: perintah, opsi, berkas, folder, tema. Kalau ada beberapa pilihan, muncul menu; Tab / Shift+Tab memutar, Enter memilih, Esc batal.

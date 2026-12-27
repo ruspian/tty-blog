@@ -138,6 +138,17 @@ export const FS: Command[] = [
       return target === "-" ? { out: `~/${path}` } : {};
     },
   },
+  {
+    name: "z", usage: "z <kata>", desc: "lompat ke folder yang sering dikunjungi", complete: "dir",
+    run: (io) => {
+      if (!io.args.length) { io.ctx.cd(""); return {}; }
+      const exact = io.args.length === 1 ? at(io, io.args[0] ?? "") : "";
+      const path = exact && io.ctx.vfs().isDir(exact) ? exact : io.ctx.jump(io.args);
+      if (path === null) return { err: `z: tidak ada folder yang cocok dengan ${io.args.join(" ")}` };
+      io.ctx.cd(path);
+      return { out: `~/${path}` };
+    },
+  },
   { name: "pwd", usage: "pwd", desc: "posisi sekarang", run: (io) => ({ out: `${io.ctx.admin() ? "/root" : "/home/guest"}${io.ctx.cwd() ? `/${io.ctx.cwd()}` : ""}` }) },
   {
     name: "tree", usage: "tree [folder]", desc: "tampilan pohon", complete: "dir",

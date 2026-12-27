@@ -6,6 +6,7 @@ import { listFolders } from "@/app/fs";
 import { complete, type Completion } from "@/lib/shell/complete";
 import { expandHistory } from "@/lib/shell/parse";
 import { runLine, type Host } from "@/lib/shell/run";
+import { allDirs, autocd, jump } from "@/lib/shell/zsh";
 import { createVfs, type Item } from "@/lib/shell/vfs";
 import { PROFILE } from "@/lib/profile";
 import { suggest } from "@/lib/shell/suggest";
@@ -14,6 +15,7 @@ import { COMMANDS } from "./commands";
 import type { Ctx, Result } from "./commands/types";
 import { Doc } from "./Output";
 import { applyTheme } from "./theme";
+import { isPromptTheme, Prompt, type PromptTheme } from "./Prompt";
 
 export type Initial = { items: Item[]; folders: string[]; admin: boolean };
 type Line = { id: number; node: ReactNode };
@@ -31,6 +33,8 @@ export function useShell(initial: Initial) {
   const [sound, setSound] = useState(false);
   const [admin, setAdmin] = useState(initial.admin);
   const [cwd, setCwd] = useState("");
+  const [theme, setTheme] = useState<PromptTheme>("robbyrussell");
+  const visits = useRef<Record<string, number>>({});
   const [, setVersion] = useState(0);
 
   // Ref, bukan state: rangkaian "cd x && ls" harus langsung melihat perubahan.
@@ -60,6 +64,8 @@ export function useShell(initial: Initial) {
     const [name = "", ...args] = argv;
     const command = COMMANDS.get(name);
     if (!command) {
+      const dir = args.length || piped ? null : autocd(name, fs.current.vfs, session.current.cwd);
+      if (dir !== null) { ctx.cd(dir); return {}; }
       const near = suggest(name, [...COMMANDS.keys()]);
       return { err: `${name}: perintah tidak ditemukan. ${near ? `maksud kamu "${near}"?` : "coba help"}`, code: 127 };
     }
@@ -76,7 +82,19 @@ export function useShell(initial: Initial) {
     setAdmin: (v) => { session.current.admin = v; setAdmin(v); },
     cwd: () => session.current.cwd,
     previous: () => session.current.previous,
-    cd: (path) => { session.current.previous = session.current.cwd; session.current.cwd = path; setCwd(path); },
+    cd: (path) => {
+      session.current.previous = session.current.cwd;
+      session.current.cwd = path;
+      setCwd(path);
+      if (path) { visits.current[path] = (visits.current[path] ?? 0) + 1; store("visits", JSON.stringify(visits.current)); }
+    },
+    jump: (query) => jump(query, allDirs(fs.current.vfs), visits.current),
+    promptTheme: (name) => {
+      if (!isPromptTheme(name)) return false;
+      setTheme(name);
+      store("zsh-theme", name);
+      return true;
+    },
     vfs: () => fs.current.vfs,
     refresh,
     ask: (prompt, secret = false) => new Promise((resolve) => { answer.current = resolve; setQuestion({ prompt, secret }); }),
@@ -116,8 +134,11 @@ export function useShell(initial: Initial) {
     resolve?.(value);
   };
 
-  const prompt = question ? question.prompt : `${admin ? "root" : "guest"}@${PROFILE.host}:~${cwd ? `/${cwd}` : ""}${admin ? "#" : "$"}`;
-  const echo = (text: string) => print(<p className="whitespace-pre-wrap break-all"><span className="text-green">{prompt}</span> {text}</p>);
+  const dirty = admin && fs.current.items.some((item) => item.draft);
+  const prompt: ReactNode = question
+    ? <span className="text-green">{question.prompt}</span>
+    : <Prompt theme={theme} admin={admin} cwd={cwd} failed={status.current.code !== 0} dirty={dirty} />;
+  const echo = (text: string) => print(<p className="whitespace-pre-wrap break-all">{prompt} {text}</p>);
 
   const submit = async (value: string) => {
     if (question) {
@@ -148,16 +169,15 @@ export function useShell(initial: Initial) {
   const tab = (value: string, cursor: number): Completion =>
     complete(value, cursor, { specs: COMMANDS, aliases: aliases.current, vfs: fs.current.vfs, cwd: session.current.cwd });
 
-  const listOptions = (value: string, options: string[]) => {
-    echo(value);
-    print(<p className="flex flex-wrap gap-x-6 text-dim">{options.map((o) => <span key={o}>{o}</span>)}</p>);
-  };
-
   useEffect(() => {
     try {
       applyTheme(localStorage.getItem("theme") ?? "monokai");
       setCrt(localStorage.getItem("crt") === "on");
       setSound(localStorage.getItem("sound") === "on");
+      const style = localStorage.getItem("zsh-theme") ?? "";
+      if (isPromptTheme(style)) setTheme(style);
+      const counted: unknown = JSON.parse(localStorage.getItem("visits") ?? "{}");
+      if (counted && typeof counted === "object") visits.current = Object.fromEntries(Object.entries(counted).filter((x): x is [string, number] => typeof x[1] === "number"));
       const saved: unknown = JSON.parse(localStorage.getItem("history") ?? "[]");
       if (Array.isArray(saved)) history.current = saved.filter((x): x is string => typeof x === "string");
     } catch {}
@@ -172,7 +192,8 @@ export function useShell(initial: Initial) {
 
   return {
     log, prompt, question, busy, crt, sound, pager, editing, history,
-    submit, interrupt, tab, listOptions, clear: ctx.clear,
+    submit, interrupt, tab, clear: ctx.clear,
+    isCommand: (name: string) => COMMANDS.has(name) || aliases.current.has(name) || autocd(name, fs.current.vfs, session.current.cwd) !== null,
     exit: () => submit("exit"),
     closePager: () => setPager(null),
     closeEditor: (saved: boolean) => { setEditing(null); if (saved) void refresh(); },

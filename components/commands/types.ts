@@ -11,6 +11,9 @@ export type Ctx = {
   previous: () => string;
   cd: (path: string) => void;
   vfs: () => Vfs;
+  jump: (query: string[]) => string | null;
+  /** false kalau nama temanya tidak dikenal */
+  promptTheme: (name: string) => boolean;
   refresh: () => Promise<void>;
   /** null kalau dibatalkan dengan Ctrl+C / Ctrl+D */
   ask: (prompt: string, secret?: boolean) => Promise<string | null>;

@@ -24,10 +24,12 @@ export function Doc({ doc }: { doc: Document }) {
 
 const style = (e: Entry) => (!e.item ? "text-purple font-bold" : e.item.kind === "post" ? "text-yellow" : "text-cyan");
 
+const icon = (e: Entry) => (!e.item ? "📁" : e.item.kind === "post" ? "📝" : "📦");
+
 export function Listing({ entries }: { entries: Entry[] }) {
   return (
     <ul className="flex flex-wrap gap-x-8">{entries.map((e) => (
-      <li key={e.path + e.name} className={style(e)}>{e.name}{e.item ? "" : "/"}{e.item?.draft ? " (draf)" : ""}</li>
+      <li key={e.path + e.name} className={style(e)}><span aria-hidden className="select-none">{icon(e)} </span>{e.name}{e.item ? "" : "/"}{e.item?.draft ? " (draf)" : ""}</li>
     ))}</ul>
   );
 }
@@ -38,8 +40,8 @@ export function Help({ commands }: { commands: { usage: string; desc: string }[]
       <p key={c.usage} style={{ "--i": n / 3 } as CSSProperties} className="grid sm:grid-cols-[36ch_1fr]">
         <b className="text-purple">{c.usage}</b><span>{c.desc}</span>
       </p>))}
-      <p className="text-dim">Tab melengkapi perintah, nama berkas, folder, dan opsi. ↑/↓ riwayat, Ctrl+R cari, Ctrl+C batal, Ctrl+D keluar.</p>
-      <p className="text-dim">Sambung perintah dengan | ; &amp;&amp; || dan simpan hasil dengan &gt; atau &gt;&gt; (admin). Pola * dan ? juga jalan.</p>
+      <p className="text-dim">Tab melengkapi; tekan lagi untuk memilih di menu. → menerima saran. ↑/↓ riwayat sesuai awalan, Ctrl+R cari, Ctrl+C batal, Ctrl+D keluar.</p>
+      <p className="text-dim">Sambung perintah dengan | ; &amp;&amp; || dan simpan hasil dengan &gt; atau &gt;&gt; (admin). Pola * dan ? juga jalan. Ketik .. atau nama folder untuk langsung pindah.</p>
     </div>
   );
 }
