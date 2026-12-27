@@ -2,11 +2,12 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { isAdmin } from "./admin";
+import { PATH } from "@/lib/path";
 
 export type Item = { kind: "post" | "project"; slug: string; title: string; tags: string[] };
 export type Doc = { slug: string; markdown: string };
 
-const slugSchema = z.string().regex(/^[\w.-]{1,80}$/);
+const slugSchema = z.string().regex(PATH).max(80);
 const mailSchema = z.object({
   email: z.string().email().max(120),
   subject: z.string().trim().min(1).max(120),

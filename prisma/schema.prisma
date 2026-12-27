@@ -36,3 +36,7 @@ model Message {
   body      String
   createdAt DateTime @default(now())
 }
+model Folder {
+  id   String @id @default(cuid())
+  path String @unique
+}

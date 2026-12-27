@@ -6,10 +6,15 @@ import { openFile, touch } from "@/app/files";
 import Nano from "./Nano";
 import { Doc, Help, Listing, Tree, Usage } from "./Output";
 import { runExtra, applyTheme, EXTRA } from "./extra";
+import { pipeline, suggest, SHELL } from "@/lib/shell";
+import { listFolders, mkdir, transfer, removeDir } from "@/app/fs";
+import { base, parent, resolve } from "@/lib/path";
+import Less from "./Less";
+import Boot from "./Boot";
 import Neofetch from "./Neofetch";
 import { WHOAMI } from "@/lib/profile";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, "date", "uname"];
+const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, ...SHELL, "alias", "unalias", "mkdir", "mv", "cp", "date", "uname"];
 type Entry = { id: number; node: ReactNode };
 type Draft =
   | { kind: "mail"; email: string; subject?: string; body: string[] }
@@ -24,10 +29,16 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   const [admin, setAdmin] = useState(false);
   useEffect(() => { void isAdmin().then(setAdmin); }, []);
   const [items, setItems] = useState(initial);
-  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <p>Selamat datang. Ketik <b className="text-purple">help</b> untuk mulai.</p> }]);
+  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <Boot /> }]);
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
   const [cwd, setCwd] = useState("~");
+  const [folders, setFolders] = useState<string[]>([]);
+  useEffect(() => { void listFolders().then(setFolders); }, []);
+  const cwdRef = useRef("~");
+  const failed = useRef(false);
+  const aliases = useRef<Map<string, string>>(new Map([["ll", "ls -l"]]));
+  const [pager, setPager] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [pos, setPos] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -55,16 +66,29 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   }, []);
 
   const print = (node: ReactNode) => setLog((l) => [...l, { id: nextId.current++, node }]);
-  const fail = (text: string) => print(<p className="text-pink">{text}</p>);
+  const fail = (text: string) => { failed.current = true; print(<p className="text-pink">{text}</p>); };
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem("history") ?? "[]");
+      if (Array.isArray(saved)) { const h = saved.filter((x): x is string => typeof x === "string"); setHistory(h); setPos(h.length); }
+    } catch {}
+  }, []);
+  useEffect(() => { try { if (history.length) localStorage.setItem("history", JSON.stringify(history.slice(-200))); } catch {} }, [history]);
   const set = (v: string) => { setValue(v); setCaret(v.length); };
   const tags = [...new Set(items.flatMap((i) => i.tags))];
-  const visible = (all: Item[]) => cwd === "~" ? all : cwd === "projects" ? all.filter((i) => i.kind === "project") : all.filter((i) => i.tags.includes(cwd));
+  const here = (list: string[] = folders) => (list.includes(cwdRef.current) ? cwdRef.current : "");
+  const visible = (all: Item[]) => {
+    const dir = cwdRef.current;
+    if (dir === "projects") return all.filter((i) => i.kind === "project");
+    if (dir === "~" || folders.includes(dir)) return all.filter((i) => parent(i.slug) === here());
+    return all.filter((i) => i.tags.includes(dir));
+  };
   const prompt = draft ? ask(draft) : `${admin ? "root" : "guest"}@terminal:${cwd}${admin ? "#" : "$"}`;
 
   const candidates = (): string[] => {
     const [cmd, arg] = value.split(" ");
     if (arg === undefined) return COMMANDS.filter((c) => admin || !["logout", "new", "rm", "nano", "touch", "publish", "unpublish", "inbox"].includes(c));
-    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? items.map((i) => i.slug) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
+    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? [...items.map((i) => i.slug), ...folders].map((s) => (here() && s.startsWith(`${here()}/`) ? s.slice(here().length + 1) : s)) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
     return args.map((a) => `${cmd} ${a}`);
   };
   const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
@@ -115,12 +139,23 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     if (COMMANDS.includes(cmd) && (flags.includes("--help") || flags.includes("-h"))) return print(<Usage name={cmd} />);
     switch (cmd) {
       case "": return;
-      case "help": case "man": return print(<Help admin={admin} />);
-      case "ls": { const all = await getCatalog(); setItems(all); return print(<Listing items={visible(all)} long={flags.some((f) => f.includes("l"))} />); }
+      case "man": if (arg) return print(<Usage name={arg} />);
+      case "help": return print(<Help admin={admin} />);
+      case "ls": {
+        const [all, dirs] = await Promise.all([getCatalog(), listFolders()]);
+        setItems(all); setFolders(dirs);
+        const target = arg ? resolve(here(dirs), arg) : here(dirs);
+        if (arg && target && !dirs.includes(target)) return fail(`ls: ${arg}: folder tidak ditemukan`);
+        const filtered = !arg && cwdRef.current !== "~" && !dirs.includes(cwdRef.current);
+        const files = filtered ? visible(all) : all.filter((i) => parent(i.slug) === target).map((i) => ({ ...i, slug: base(i.slug) }));
+        const subdirs = filtered ? [] : dirs.filter((d) => parent(d) === target);
+        if (subdirs.length) print(<p className="text-cyan">{subdirs.map((d) => `📂 ${base(d)}/`).join("   ")}</p>);
+        return files.length || !subdirs.length ? print(<Listing items={files} long={flags.some((f) => f.includes("l"))} />) : undefined;
+      }
       case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
       case "cd": {
         const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
-        return to === "~" || to === "projects" || tags.includes(to) ? setCwd(to) : fail(`cd: ${arg}: topik tidak ditemukan`);
+        return to === "~" || to === "projects" || tags.includes(to) ? (cwdRef.current = to, setCwd(to)) : fail(`cd: ${arg}: topik tidak ditemukan`);
       }
       case "whoami": return print(<Doc source={WHOAMI} />);
       case "neofetch": return print(<Neofetch posts={items.filter((i) => i.kind === "post").length} projects={items.filter((i) => i.kind === "project").length} />);
@@ -138,7 +173,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         try { localStorage.setItem(cmd, arg); } catch {}
         return print(<p className="text-green">{cmd} {arg}</p>);
       }
-      case "pwd": return print(<p>{admin ? "/root" : "/home/guest"}/{cwd === "~" ? "" : cwd}</p>);
+      case "pwd": return print(<p>{admin ? "/root" : "/home/guest"}/{cwdRef.current === "~" ? "" : cwdRef.current}</p>);
       case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
       case "login": return setDraft({ kind: "login" });
       case "logout": await logout(); setAdmin(false); setItems(await getCatalog()); return print(<p className="text-dim">sudah keluar</p>);
@@ -154,7 +189,55 @@ export default function Terminal({ initial }: { initial: Item[] }) {
         return setItems(await getCatalog());
       }
       case "clear": return setLog([]);
-      default: if (await runExtra(cmd, rest, items, print)) return; return fail(`${cmd}: perintah tidak ditemukan. coba help`);
+      default: if (await runExtra(cmd, rest, items, print)) return; { const near = suggest(cmd, COMMANDS); return fail(`${cmd}: perintah tidak ditemukan. ${near ? `maksud kamu "${near}"?` : "coba help"}`); }
+    }
+  };
+
+  const single = async (part: string) => {
+    const [first = "", ...others] = part.split(/\s+/);
+    const line = [aliases.current.get(first) ?? first, ...others].join(" ");
+    const [cmd = "", ...rest] = line.split(/\s+/);
+    if (cmd === "alias") {
+      const m = /^([\w-]+)=(.+)$/.exec(rest.join(" "));
+      if (m) return void aliases.current.set(m[1] ?? "", (m[2] ?? "").replace(/^['"]|['"]$/g, ""));
+      return print(<pre>{[...aliases.current].map(([k, v]) => `alias ${k}='${v}'`).join("\n")}</pre>);
+    }
+    if (cmd === "unalias") return void aliases.current.delete(rest[0] ?? "");
+    if ((line.includes("|") || SHELL.includes(cmd)) && !rest.includes("--help")) {
+      const out = await pipeline(line.split(/\s+/).map((w) => (items.some((i) => i.slug === resolve(here(), w)) ? resolve(here(), w) : w)).join(" "), visible(items), history);
+      if ("error" in out) return fail(out.error);
+      return out.page ? setPager(out.text) : print(<pre className="whitespace-pre-wrap">{out.text}</pre>);
+    }
+    const args = rest.filter((a) => !a.startsWith("-"));
+    const dirs = await listFolders();
+    setFolders(dirs);
+    const at = (a: string) => resolve(here(dirs), a);
+    if (cmd === "cd" && args[0]) {
+      const to = at(args[0]);
+      if (to === "" || dirs.includes(to)) { cwdRef.current = to || "~"; return setCwd(to || "~"); }
+    }
+    if (["mkdir", "mv", "cp"].includes(cmd) || (cmd === "rm" && rest.some((a) => /^-\w*r/.test(a)))) {
+      const [a, b] = args;
+      if (!a || ((cmd === "mv" || cmd === "cp") && !b)) return fail(`cara pakai: ${cmd === "rm" ? "rm -rf <folder>" : cmd === "mkdir" ? "mkdir <folder>" : `${cmd} <asal> <tujuan>`}`);
+      if (cmd === "rm" && !rest.some((f) => /^-\w*f/.test(f))) return fail(`rm: menghapus folder beserta isinya butuh: rm -rf ${a}`);
+      const res = cmd === "mkdir" ? await mkdir(at(a)) : cmd === "rm" ? await removeDir(at(a)) : await transfer(at(a), at(b ?? ""), cmd === "cp");
+      if (!res.ok) return fail(res.error);
+      setItems(await getCatalog());
+      return setFolders(await listFolders());
+    }
+    const known = new Set(items.map((i) => i.slug));
+    const creates = cmd === "nano" || cmd === "touch";
+    const full = cmd === "echo" || cmd === "ls" || cmd === "cd" ? line : line.split(/\s+/).map((w, i) => (i && !w.startsWith("-") && w !== "|" && (creates || known.has(at(w))) ? at(w) : w)).join(" ");
+    await run(full);
+  };
+
+  const execute = async (raw: string) => {
+    const line = raw.trim().replaceAll("!!", history.at(-1) ?? "");
+    const parts = line.startsWith("alias ") ? [line] : line.split(/(&&|;)/);
+    for (let i = 0; i < parts.length; i += 2) {
+      if (parts[i - 1] === "&&" && failed.current) break;
+      failed.current = false;
+      await single((parts[i] ?? "").trim());
     }
   };
 
@@ -163,13 +246,23 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     set(""); setBusy(true);
     print(<p><span className="text-green">{prompt}</span> {draft?.kind === "login" ? "" : line}</p>);
     if (!draft && line.trim()) { setHistory((h) => [...h, line]); setPos(history.length + 1); }
-    try { await (draft ? compose(draft, line) : run(line)); }
+    try { await (draft ? compose(draft, line) : execute(line)); }
     catch { fail("Galat I/O: server atau database tidak bisa dihubungi. Jalankan lagi perintahnya."); }
     finally { setBusy(false); }
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     click();
+    if (e.ctrlKey && ["l", "a", "e", "u", "r"].includes(e.key)) {
+      e.preventDefault();
+      const move = (p: number) => { input.current?.setSelectionRange(p, p); setCaret(p); };
+      if (e.key === "l") setLog([]);
+      if (e.key === "a") move(0);
+      if (e.key === "e") move(value.length);
+      if (e.key === "u") set("");
+      if (e.key === "r" && !draft) set([...history].reverse().find((h) => h !== value && h.includes(value)) ?? value);
+      return;
+    }
     if (e.key === "Enter" && !busy && !e.nativeEvent.isComposing) void submit();
     else if (e.key === "Tab" && !e.shiftKey && matches[0]) {
       e.preventDefault();
@@ -193,6 +286,7 @@ export default function Terminal({ initial }: { initial: Item[] }) {
   return (
     <>
     {editing && <Nano slug={editing.slug} initial={editing.text} onClose={closeEditor} />}
+    {pager !== null && <Less text={pager} onClose={() => { setPager(null); setTimeout(() => input.current?.focus()); }} />}
     <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
       <div className="flex-1 overflow-y-auto p-4"><div className="space-y-2" role="log" aria-live="polite">
         {log.map((e) => <div key={e.id}>{e.node}</div>)}<div ref={end} />

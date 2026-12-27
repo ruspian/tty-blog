@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { PATH } from "@/lib/path";
 
 export type Result = { ok: true } | { ok: false; error: string };
 const TTL = 8 * 3600 * 1000;
@@ -35,7 +36,7 @@ export async function login(input: string): Promise<Result> {
 export async function logout(): Promise<void> { (await cookies()).delete("tty_admin"); }
 
 const entry = z.object({
-  slug: z.string().regex(/^[\w-]+(\.md)?$/).max(80),
+  slug: z.string().regex(PATH).max(80),
   title: z.string().trim().min(1).max(120),
   tags: z.array(z.string().regex(/^[a-z0-9-]{1,30}$/)).max(8),
   body: z.string().trim().min(1).max(50_000),

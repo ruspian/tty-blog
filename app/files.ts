@@ -1,9 +1,10 @@
 "use server";
 import { db } from "@/lib/db";
 import { save, isAdmin, type Result } from "./admin";
+import { PATH } from "@/lib/path";
 
 export type Opened = { ok: true; text: string } | { ok: false; error: string };
-const valid = (s: string) => /^[\w-]+(\.md)?$/.test(s) && s.length <= 80;
+const valid = (s: string) => PATH.test(s) && s.length <= 80;
 const format = (title: string, tags: { name: string }[], body: string) => `title: ${title}\ntags: ${tags.map((t) => t.name).join(" ")}\n---\n${body}`;
 
 export async function openFile(slug: string): Promise<Opened> {
