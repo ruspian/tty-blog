@@ -4,6 +4,7 @@ import { complete, type Spec } from "../lib/shell/complete";
 import { expandAliases, expandHistory, parse, raw, tokenize } from "../lib/shell/parse";
 import { runLine, type Host } from "../lib/shell/run";
 import { createVfs, glob, type Item } from "../lib/shell/vfs";
+import { allDirs, autocd, highlight, jump, matching, suggestion } from "../lib/shell/zsh";
 
 const item = (slug: string, tags: string[] = []): Item => ({ kind: slug.endsWith(".md") ? "post" : "project", slug, title: slug, tags, draft: false, date: null });
 const vfs = createVfs([item("hello-tty.md", ["meta"]), item("hello-dunia.md"), item("catatan/bash.md"), item("tty-blog", ["nextjs"])], ["catatan"]);
@@ -73,4 +74,24 @@ test("eksekusi: pipe, status, variabel", async () => {
   };
   await runLine("echo halo $USER | up; no && echo lewat || echo $?; echo '$USER'", host);
   assert.deepEqual(shown, ["HALO GUEST", "gagal", "1", "$USER"]);
+});
+test("saran dan riwayat sesuai awalan", () => {
+  const h = ["glow a", "ls", "glow b", "ls"];
+  assert.equal(suggestion("gl", h), "ow b");
+  assert.equal(suggestion("", h), "");
+  assert.deepEqual(matching("glow", h), ["glow a", "glow b"]);
+  assert.deepEqual(matching("", h), ["glow a", "glow b", "ls"]);
+});
+test("warna saat mengetik", () => {
+  const kinds = highlight(`cat -n "a" | nope $USER`, (n) => n === "cat");
+  assert.deepEqual([kinds[0], kinds[4], kinds[7], kinds[11], kinds[13], kinds[18]], ["command", "option", "string", "operator", "unknown", "variable"]);
+});
+test("autocd, z, dan menu Tab", () => {
+  assert.equal(autocd("..", vfs, "catatan"), "");
+  assert.equal(autocd("catatan", vfs, ""), "catatan");
+  assert.equal(autocd("hello-tty.md", vfs, ""), null);
+  assert.equal(jump(["cat"], allDirs(vfs), {}), "catatan");
+  assert.equal(jump(["zzz"], allDirs(vfs), {}), null);
+  const menu = tab("cat hello-");
+  assert.equal(menu.choose?.(1).line, "cat hello-tty.md ");
 });

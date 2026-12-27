@@ -2,9 +2,11 @@ import { tokenize, raw, type Word } from "./parse";
 import type { Vfs } from "./vfs";
 
 export type Arg = "path" | "dir" | "command" | readonly string[] | null;
-export type Spec = { flags?: readonly string[]; complete?: Arg | ((args: string[]) => Arg) };
+export type Spec = { desc?: string; flags?: readonly string[]; complete?: Arg | ((args: string[]) => Arg) };
 export type CompleteContext = { specs: ReadonlyMap<string, Spec>; aliases: ReadonlyMap<string, string>; vfs: Vfs; cwd: string };
-export type Completion = { line: string; cursor: number; options: string[] };
+export type Choice = { line: string; cursor: number };
+/** choose(i) mengisi pilihan ke-i ke baris; dipakai menu Tab. */
+export type Completion = Choice & { options: string[]; hints?: (string | undefined)[]; choose?: (index: number) => Choice };
 
 type Candidate = { value: string; label: string; dir: boolean };
 
@@ -74,5 +76,14 @@ export function complete(line: string, cursor: number, ctx: CompleteContext): Co
   if (found.length === 1) return insert(first.value, !first.dir);
   const prefix = common(found.map((c) => c.value));
   if (prefix.length > typed.length) return insert(prefix, false);
-  return { ...unchanged, options: found.map((c) => c.label) };
+  const commands = !redirect && !before.filter((w) => w !== "sudo").length && !typed.includes("/");
+  return {
+    ...unchanged,
+    options: found.map((c) => c.label),
+    hints: commands ? found.map((c) => ctx.specs.get(c.value)?.desc) : undefined,
+    choose: (index) => {
+      const chosen = found[index];
+      return chosen ? insert(chosen.value, !chosen.dir) : { line, cursor };
+    },
+  };
 }

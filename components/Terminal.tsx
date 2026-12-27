@@ -3,21 +3,25 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Less from "./Less";
 import Nano from "./Nano";
 import { useShell, type Initial } from "./useShell";
+import type { Choice } from "@/lib/shell/complete";
+import { highlight, matching, suggestion } from "@/lib/shell/zsh";
 
 type Search = { query: string; index: number };
+type Menu = { options: string[]; hints?: (string | undefined)[]; index: number; original: Choice; choose: (i: number) => Choice };
 
 export default function Terminal({ initial }: { initial: Initial }) {
   const shell = useShell(initial);
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
   const [search, setSearch] = useState<Search | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const audio = useRef<AudioContext | null>(null);
-  const recall = useRef({ index: -1, draft: "" });
+  const recall = useRef({ index: -1, draft: "", list: [] as string[] });
   const kill = useRef("");
 
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [shell.log, shell.prompt, value]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [shell.log, shell.busy, shell.question, value, menu]);
 
   // Ctrl+W tidak bisa dicegat (browser menutup tab), jadi minta konfirmasi kalau baris masih terisi.
   useEffect(() => {
@@ -32,7 +36,7 @@ export default function Terminal({ initial }: { initial: Initial }) {
     setCaret(cursor);
     requestAnimationFrame(() => input.current?.setSelectionRange(cursor, cursor));
   };
-  const reset = () => { recall.current = { index: -1, draft: "" }; setSearch(null); };
+  const reset = () => { recall.current = { index: -1, draft: "", list: [] }; setSearch(null); setMenu(null); };
   const focus = () => setTimeout(() => input.current?.focus());
 
   const enter = () => {
@@ -42,20 +46,32 @@ export default function Terminal({ initial }: { initial: Initial }) {
     reset();
     void shell.submit(line);
   };
-  const tab = () => {
+  const tab = (step: 1 | -1 = 1) => {
     if (shell.question) return;
+    if (menu) {
+      const n = menu.options.length;
+      const index = menu.index < 0 ? (step > 0 ? 0 : n - 1) : (menu.index + step + n) % n;
+      const choice = menu.choose(index);
+      setMenu({ ...menu, index });
+      return set(choice.line, choice.cursor);
+    }
     const cursor = input.current?.selectionStart ?? value.length;
     const done = shell.tab(value, cursor);
-    if (done.options.length) shell.listOptions(value, done.options);
+    if (done.choose) setMenu({ options: done.options, hints: done.hints, index: -1, original: { line: value, cursor }, choose: done.choose });
     else set(done.line, done.cursor);
   };
+  /** Panah atas/bawah hanya melewati riwayat yang berawalan sama dengan yang sudah diketik. */
   const browse = (step: -1 | 1) => {
     if (shell.question) return;
-    const all = shell.history.current;
+    setMenu(null);
     const r = recall.current;
-    if (r.index < 0) { r.index = all.length; r.draft = value; }
-    r.index = Math.max(0, Math.min(all.length, r.index + step));
-    set(all[r.index] ?? r.draft);
+    if (r.index < 0) {
+      r.draft = value;
+      r.list = matching(value, shell.history.current);
+      r.index = r.list.length;
+    }
+    r.index = Math.max(0, Math.min(r.list.length, r.index + step));
+    set(r.list[r.index] ?? r.draft);
   };
   const interrupt = () => { shell.interrupt(value); set(""); reset(); };
 
@@ -68,11 +84,14 @@ export default function Terminal({ initial }: { initial: Initial }) {
     setSearch({ query, index: from });
   };
 
+  const hint = !menu && !search && !shell.question && caret === value.length ? suggestion(value, shell.history.current) : "";
+  const accept = () => { if (hint) set(value + hint); return !!hint; };
+
   const control = (key: string, at: number): boolean => {
     switch (key) {
       case "l": shell.clear(); return true;
       case "a": set(value, 0); return true;
-      case "e": set(value); return true;
+      case "e": if (!accept()) set(value); return true;
       case "u": kill.current = value.slice(0, at); set(value.slice(at), 0); return true;
       case "k": kill.current = value.slice(at); set(value.slice(0, at), at); return true;
       case "w": {
@@ -84,7 +103,7 @@ export default function Terminal({ initial }: { initial: Initial }) {
       case "y": set(value.slice(0, at) + kill.current + value.slice(at), at + kill.current.length); return true;
       case "p": browse(-1); return true;
       case "n": browse(1); return true;
-      case "f": set(value, Math.min(value.length, at + 1)); return true;
+      case "f": if (!accept()) set(value, Math.min(value.length, at + 1)); return true;
       case "b": set(value, Math.max(0, at - 1)); return true;
       case "h": if (at) set(value.slice(0, at - 1) + value.slice(at), at - 1); return true;
       case "d":
@@ -122,18 +141,41 @@ export default function Terminal({ initial }: { initial: Initial }) {
       return;
     }
     if (search && (e.key === "Escape" || e.key.startsWith("Arrow"))) setSearch(null);
+    if (e.key === "Tab") {
+      // Shift+Tab hanya dipakai saat menu terbuka, selebihnya tetap untuk pindah fokus.
+      if (!e.shiftKey || menu) { e.preventDefault(); setSearch(null); tab(e.shiftKey ? -1 : 1); }
+      return;
+    }
+    if (menu && e.key !== "Shift") {
+      setMenu(null);
+      if (e.key === "Escape") return set(menu.original.line, menu.original.cursor);
+      // Enter pertama hanya memilih, seperti menu zsh.
+      if (e.key === "Enter" && menu.index >= 0) return e.preventDefault();
+    }
     if (e.key === "Enter" && !e.nativeEvent.isComposing) enter();
-    else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); setSearch(null); tab(); }
+    else if ((e.key === "ArrowRight" || e.key === "End") && !e.shiftKey && at === value.length) { if (accept()) e.preventDefault(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); browse(-1); }
     else if (e.key === "ArrowDown") { e.preventDefault(); browse(1); }
   };
 
-  const atEnd = caret === value.length && !!value && !shell.question && !search;
-  const preview = atEnd ? shell.tab(value, caret) : null;
-  const ghost = preview && preview.line.startsWith(value) ? preview.line.slice(value.length).trimEnd() : "";
+  const atEnd = caret === value.length && !!value && !shell.question && !search && !menu;
+  const preview = atEnd && !hint ? shell.tab(value, caret) : null;
+  const ghost = hint || (preview && preview.line.startsWith(value) ? preview.line.slice(value.length).trimEnd() : "");
   const secret = !!shell.question?.secret;
   const shown = secret ? "" : value;
-  const prompt = search ? `(reverse-i-search)'${search.query}':` : shell.prompt;
+  const kinds = shell.question || search ? [] : highlight(shown, shell.isCommand);
+
+  /** Gabungkan karakter berurutan yang warnanya sama. */
+  const paint = (from: number, to: number) => {
+    const spans: { kind: string; text: string; at: number }[] = [];
+    for (let i = from; i < to; i++) {
+      const kind = kinds[i] ?? "";
+      const last = spans.at(-1);
+      if (last && last.kind === kind) last.text += shown.charAt(i);
+      else spans.push({ kind, text: shown.charAt(i), at: i });
+    }
+    return spans.map((p) => <span key={p.at} className={p.kind ? `hl-${p.kind}` : undefined}>{p.text}</span>);
+  };
 
   return (
     <>
@@ -145,12 +187,12 @@ export default function Terminal({ initial }: { initial: Initial }) {
           {shell.log.map((l) => <div key={l.id}>{l.node}</div>)}
         </div>
         <div className="flex gap-[1ch]">
-          <label htmlFor="tty" className="text-green">{shell.busy && !shell.question ? "" : prompt}</label>
+          <label htmlFor="tty" className="whitespace-pre">{shell.busy && !shell.question ? "" : search ? <span className="text-green">(reverse-i-search)'{search.query}':</span> : shell.prompt}</label>
           <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-all">
             <div aria-hidden>
-              {shown.slice(0, caret)}
+              {paint(0, caret)}
               <span className="cursor">{shown[caret] ?? ghost[0] ?? " "}</span>
-              {shown.slice(caret + 1)}
+              {paint(caret + 1, shown.length)}
               <span className="ghost">{ghost.slice(1)}</span>
             </div>
             <input id="tty" type={secret ? "password" : "text"} ref={input} autoFocus autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="send"
@@ -158,6 +200,8 @@ export default function Terminal({ initial }: { initial: Initial }) {
               value={value}
               onChange={(e) => {
                 const v = e.target.value;
+                setMenu(null);
+                recall.current.index = -1;
                 if (search) return find(v.startsWith(value) ? search.query + v.slice(value.length) : search.query.slice(0, -1), shell.history.current.length - 1);
                 setValue(v);
                 setCaret(e.target.selectionStart ?? v.length);
@@ -165,11 +209,21 @@ export default function Terminal({ initial }: { initial: Initial }) {
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)} onKeyDown={onKey} />
           </div>
         </div>
+        {menu && (
+          <ul aria-label="pilihan Tab" className={menu.hints ? "" : "flex flex-wrap gap-x-6"}>
+            {menu.options.map((o, i) => (
+              <li key={o} className={menu.hints ? "grid grid-cols-[14ch_1fr] gap-x-2" : ""}>
+                <span className={i === menu.index ? "bg-fg text-bg" : "text-cyan"}>{o}</span>
+                {menu.hints && <span className="text-dim">{menu.hints[i]}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
         <div ref={end} />
       </div>
       {/* Keyboard HP tidak punya Tab, panah, atau Ctrl. */}
       <div className="keys gap-2 bg-panel p-2">
-        {([["Tab", tab], ["↑", () => browse(-1)], ["↓", () => browse(1)], ["^C", interrupt]] as const).map(([name, action]) => (
+        {([["Tab", () => tab()], ["→", () => { accept(); }], ["↑", () => browse(-1)], ["↓", () => browse(1)], ["^C", interrupt]] as const).map(([name, action]) => (
           <button key={name} type="button" className="flex-1 border border-dim py-2" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); action(); input.current?.focus(); }}>{name}</button>
         ))}
       </div>

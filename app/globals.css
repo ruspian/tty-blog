@@ -27,3 +27,6 @@ body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
 .md .hljs-params, .md .hljs-attr { color: var(--color-orange); } .md .hljs-comment { color: var(--color-dim); }
 .keys { display: none; }
 @media (pointer: coarse) { .keys { display: flex; } }
+.hl-command { color: var(--color-green); } .hl-unknown { color: var(--color-pink); }
+.hl-string { color: var(--color-yellow); } .hl-operator { color: var(--color-purple); }
+.hl-option { color: var(--color-cyan); } .hl-variable { color: var(--color-orange); }
