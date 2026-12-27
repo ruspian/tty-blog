@@ -1,9 +1,16 @@
 # Panduan Admin
 1. `login`, masukkan `ADMIN_PASSWORD`.
-2. `touch catatan.md` membuat file kosong.
-3. `nano catatan.md` membuka editor (file baru otomatis disiapkan).
-4. Isi `title:` dan `tags:`, tulis Markdown di bawah `---`.
-5. `Ctrl+O` simpan, `Ctrl+X` keluar.
-6. `cat catatan.md` baca, `rm catatan.md` hapus, `logout` selesai.
+2. `nano catatan.md` membuka editor. Isi `title:` dan `tags:`, tulis Markdown di bawah `---`.
+3. `Ctrl+O` simpan, `Ctrl+X` keluar.
+4. **Artikel baru berstatus draf.** Terbitkan dengan `publish catatan.md` (`unpublish` untuk menarik).
+5. `inbox` membaca pesan masuk.
+6. `moderate` melihat antrean komentar dan buku tamu; `moderate ok <id>` atau `moderate rm <id>`.
+7. `logout` (atau Ctrl+D pada baris kosong).
 
+## Berkas dan folder
+`mkdir -p a/b`, `touch a/b/x.md`, `mv`, `cp`, `rm`, `rm -r`, `rmdir`, `echo teks > x.md`, `echo tambahan >> x.md`.
 Nama tanpa `.md` dianggap proyek; URL https di baris pertama isi menjadi tautannya.
+Nama `projects` dan `tags` dipakai folder virtual.
+
+## Tab
+Ketik beberapa huruf lalu Tab: perintah, opsi, berkas, folder, tema. Kalau ada beberapa pilihan, semuanya ditampilkan.

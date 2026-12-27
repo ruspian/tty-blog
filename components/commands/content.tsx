@@ -1,0 +1,135 @@
+import Link from "next/link";
+import { addNote, listNotes, moderate, pendingNotes, readDoc, search, sendMail, type Note } from "@/app/actions";
+import { PROFILE, WHOAMI } from "@/lib/profile";
+import { Markdown } from "../Output";
+import Neofetch from "../Neofetch";
+import { at, options } from "./util";
+import type { Command, Ctx, Io } from "./types";
+
+const CANCEL = ".batal";
+
+/** Baris demi baris sampai "."; null kalau dibatalkan. */
+async function body(ctx: Ctx): Promise<string | null> {
+  ctx.print(<p className="text-dim">Tulis pesan. Akhiri dengan baris berisi &quot;.&quot; untuk mengirim, &quot;{CANCEL}&quot; atau Ctrl+C untuk batal.</p>);
+  const out: string[] = [];
+  for (;;) {
+    const line = await ctx.ask(">");
+    if (line === null || line === CANCEL) return null;
+    if (line === ".") return out.join("\n");
+    out.push(line);
+  }
+}
+
+async function field(ctx: Ctx, prompt: string, max: number): Promise<string | null> {
+  for (;;) {
+    const value = await ctx.ask(prompt);
+    if (value === null || value === CANCEL) return null;
+    const trimmed = value.trim();
+    if (trimmed && trimmed.length <= max) return trimmed;
+    ctx.print(<p className="text-pink">wajib diisi, maksimal {max} karakter</p>);
+  }
+}
+
+const cancelled = { err: "dibatalkan", code: 130 };
+const show = (notes: Note[]) => notes.map((n) => `${n.name} · ${n.date}\n${n.body}`).join("\n\n");
+
+async function write(io: Io, slug: string | null) {
+  const name = await field(io.ctx, "Nama:", 40);
+  const text = name === null ? null : await body(io.ctx);
+  if (name === null || text === null) return cancelled;
+  const res = await addNote({ slug, name, body: text });
+  return res.ok ? { out: "Terkirim. Akan tampil setelah disetujui." } : { err: res.error };
+}
+
+export const CONTENT: Command[] = [
+  {
+    name: "search", usage: "search <kata>", desc: "cari isi artikel dan proyek",
+    run: async (io) => {
+      const q = io.args.join(" ");
+      if (!q) return { err: "cara pakai: search <kata>" };
+      const hits = await search(q);
+      if (!hits.length) return { out: "tidak ada hasil", code: 1 };
+      return {
+        out: hits.map((h) => `${h.slug}: ${h.title}\n    ${h.snippet}`).join("\n"),
+        node: <div>{hits.map((h) => <div key={h.slug}><p><span className="text-yellow">{h.slug}</span> : {h.title}</p><p className="pl-4 text-dim">{h.snippet}</p></div>)}</div>,
+      };
+    },
+  },
+  {
+    name: "open", usage: "open <berkas>", desc: "buka halaman artikel di tab baru", complete: "path",
+    run: async (io) => {
+      const doc = await readDoc(at(io, io.args[0] ?? ""));
+      if (!doc) return { err: "cara pakai: open <berkas>" };
+      const url = doc.post ? `/p/${doc.slug}` : /https:\/\/\S+$/.exec(doc.body)?.[0];
+      if (!url || !doc.public) return { err: `open: ${io.args[0]}: tidak punya halaman publik` };
+      return { node: <Link href={url} target="_blank" rel="noreferrer" className="text-cyan underline">{url}</Link> };
+    },
+  },
+  {
+    name: "comment", usage: "comment <artikel.md>", desc: "tulis komentar", complete: "path",
+    run: async (io) => {
+      const doc = await readDoc(at(io, io.args[0] ?? ""));
+      return doc?.post && doc.public ? write(io, doc.slug) : { err: "cara pakai: comment <artikel.md yang sudah terbit>" };
+    },
+  },
+  {
+    name: "comments", usage: "comments <artikel.md>", desc: "baca komentar", complete: "path",
+    run: async (io) => {
+      if (!io.args[0]) return { err: "cara pakai: comments <artikel.md>" };
+      const doc = await readDoc(at(io, io.args[0]));
+      if (!doc?.post) return { err: `comments: ${io.args[0]}: artikel tidak ditemukan` };
+      const notes = await listNotes(doc.slug);
+      return { out: notes.length ? show(notes) : "belum ada komentar" };
+    },
+  },
+  {
+    name: "guestbook", usage: "guestbook [sign]", desc: "buku tamu", complete: ["sign"],
+    run: async (io) => {
+      if (io.args[0] === "sign") return write(io, null);
+      const notes = await listNotes(null);
+      return { out: `${notes.length ? show(notes) : "buku tamu masih kosong"}\n\nIsi dengan: guestbook sign` };
+    },
+  },
+  {
+    name: "moderate", usage: "moderate [ok|rm <id>]", desc: "setujui atau hapus komentar", admin: true, complete: (args) => (args.length ? null : ["ok", "rm"]),
+    run: async (io) => {
+      const [action, id] = io.args;
+      if (!action) {
+        const notes = await pendingNotes();
+        if (!notes) return { err: "akses ditolak, login dulu" };
+        return { out: notes.map((n) => `${n.id}  [${n.on ?? "buku tamu"}] ${n.name}: ${n.body}`).join("\n") || "tidak ada antrean" };
+      }
+      if ((action !== "ok" && action !== "rm") || !id) return { err: "cara pakai: moderate [ok|rm <id>]" };
+      const res = await moderate(id, action === "ok");
+      return res.ok ? { out: action === "ok" ? "disetujui" : "dihapus" } : { err: res.error };
+    },
+  },
+  {
+    name: "mail", usage: "mail <email-kamu>", desc: "kirim pesan ke saya",
+    run: async (io) => {
+      const email = options(io.args).rest[0] ?? "";
+      if (!/^\S+@\S+\.\S+$/.test(email)) return { err: "cara pakai: mail <email-kamu>" };
+      const subject = await field(io.ctx, "Subjek:", 120);
+      const text = subject === null ? null : await body(io.ctx);
+      if (subject === null || text === null) return cancelled;
+      const res = await sendMail({ email, subject, body: text });
+      return res.ok ? { out: "Pesan tersimpan. Terima kasih." } : { err: res.error };
+    },
+  },
+  { name: "whoami", usage: "whoami", desc: "tentang saya", run: (io) => ({ out: io.ctx.admin() ? "root" : "guest", node: io.piped ? undefined : <Markdown source={WHOAMI} /> }) },
+  {
+    name: "neofetch", usage: "neofetch", desc: "info sistem",
+    run: (io) => {
+      const vfs = io.ctx.vfs();
+      const count = (dir: string): [number, number] => vfs.list(dir).reduce<[number, number]>(([p, q], e) => {
+        if (e.item) return e.item.kind === "post" ? [p + 1, q] : [p, q + 1];
+        if (e.path === "tags" || e.path === "projects") return [p, q];
+        const [a, b] = count(e.path);
+        return [p + a, q + b];
+      }, [0, 0]);
+      const [posts, projects] = count("");
+      return { out: `${PROFILE.user}@${PROFILE.host}`, node: <Neofetch posts={posts} projects={projects} /> };
+    },
+  },
+  { name: "rss", usage: "rss", desc: "alamat feed RSS", run: () => ({ out: "/rss.xml", node: <a href="/rss.xml" className="text-cyan underline">/rss.xml</a> }) },
+];

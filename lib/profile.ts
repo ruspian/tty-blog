@@ -16,3 +16,7 @@ ${PROFILE.bio}
 - **GitHub:** [${PROFILE.github}](${PROFILE.github})
 
 > Mau ngobrol? Ketik \`mail email-kamu\`.`;
+
+export const SITE = { timeZone: "Asia/Makassar", url: process.env.SITE_URL ?? "http://localhost:3000" };
+export const formatDate = (d: Date | string, dateStyle: "long" | "medium" = "long") => new Date(d).toLocaleDateString("id-ID", { dateStyle, timeZone: SITE.timeZone });
+export const readingTime = (text: string) => Math.max(1, Math.ceil(text.split(/\s+/).length / 200));
