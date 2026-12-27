@@ -1,5 +1,5 @@
 "use client";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { saveFile } from "@/app/files";
 
 type Props = { slug: string; initial: string; onClose: (saved: boolean) => void };
@@ -10,7 +10,24 @@ export default function Nano({ slug, initial, onClose }: Props) {
   const [status, setStatus] = useState("");
   const [discard, setDiscard] = useState(false);
   const [changed, setChanged] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const clipboard = useRef("");
+  const dirty = text !== saved;
 
+  // Jangan sampai tulisan hilang karena tab tertutup.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const update = (next: string, cursor?: number) => {
+    setText(next);
+    setDiscard(false);
+    setStatus("");
+    if (cursor !== undefined) requestAnimationFrame(() => area.current?.setSelectionRange(cursor, cursor));
+  };
   const write = async () => {
     setStatus("Menyimpan...");
     try {
@@ -20,26 +37,45 @@ export default function Nano({ slug, initial, onClose }: Props) {
     } catch { setStatus("Gagal menyimpan, coba lagi"); }
   };
   const exit = () => {
-    if (text !== saved && !discard) { setDiscard(true); return setStatus("Belum disimpan. Tekan ^X sekali lagi untuk buang."); }
+    if (dirty && !discard) { setDiscard(true); return setStatus("Belum disimpan. Tekan ^X sekali lagi untuk buang."); }
     onClose(changed);
   };
-  const onKey = (e: KeyboardEvent) => {
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const { selectionStart: from, selectionEnd: to } = e.currentTarget;
+    if (e.key === "Tab" && !e.shiftKey) {
+      e.preventDefault();
+      return update(`${text.slice(0, from)}  ${text.slice(to)}`, from + 2);
+    }
     if (!e.ctrlKey && !e.metaKey) return;
     const k = e.key.toLowerCase();
     if (k === "o" || k === "s") { e.preventDefault(); void write(); }
-    if (k === "x") { e.preventDefault(); exit(); }
+    // Ada teks terpilih (atau Cmd+X): biarkan browser melakukan cut.
+    else if (k === "x" && e.ctrlKey && from === to) { e.preventDefault(); exit(); }
+    else if (k === "k" && e.ctrlKey) {
+      e.preventDefault();
+      const start = text.lastIndexOf("\n", from - 1) + 1;
+      const newline = text.indexOf("\n", from);
+      const end = newline < 0 ? text.length : newline + 1;
+      clipboard.current = text.slice(start, end);
+      update(text.slice(0, start) + text.slice(end), start);
+    } else if (k === "u" && e.ctrlKey) {
+      e.preventDefault();
+      update(text.slice(0, from) + clipboard.current + text.slice(to), from + clipboard.current.length);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-bg" onKeyDown={onKey}>
-      <div className="bg-fg px-4 text-bg">GNU nano (tty) : {slug}{text !== saved ? " *" : ""}</div>
-      <textarea autoFocus spellCheck={false} aria-label={slug} value={text}
-        onChange={(e) => { setText(e.target.value); setDiscard(false); setStatus(""); }}
+    <div className="fixed inset-0 z-20 flex flex-col bg-bg">
+      <div className="bg-fg px-4 text-bg">GNU nano (tty) : {slug}{dirty ? " *" : ""}</div>
+      <textarea ref={area} autoFocus spellCheck={false} aria-label={slug} value={text}
+        onChange={(e) => update(e.target.value)} onKeyDown={onKey}
         className="flex-1 resize-none bg-transparent p-4 outline-none" />
       <p className="px-4 text-yellow" role="status">{status}</p>
-      <div className="flex gap-6 bg-panel px-4 py-2">
+      <div className="flex flex-wrap gap-6 bg-panel px-4 py-2">
         <button type="button" onClick={() => void write()}>^O Simpan</button>
         <button type="button" onClick={exit}>^X Keluar</button>
+        <span className="text-dim">^K potong baris · ^U tempel</span>
       </div>
     </div>
   );

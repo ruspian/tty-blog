@@ -1,13 +1,13 @@
 @import "tailwindcss";
 @theme {
-  --color-bg: #2d2a2e; --color-panel: #221f22; --color-fg: #fcfcfa; --color-dim: #727072;
+  --color-bg: #2d2a2e; --color-panel: #221f22; --color-fg: #fcfcfa; --color-dim: #a19ea3;
   --color-pink: #ff6188; --color-orange: #fc9867; --color-yellow: #ffd866;
   --color-green: #a9dc76; --color-cyan: #78dce8; --color-purple: #ab9df2;
   --font-mono: var(--font-jb), ui-monospace, monospace;
 }
 body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
 .cursor { animation: blink 1.06s step-end infinite; @apply bg-fg text-bg; }
-.ghost { color: var(--color-dim); animation: flicker 2.4s steps(1) infinite; }
+.ghost { color: var(--color-dim); opacity: .7; animation: flicker 2.4s steps(1) infinite; }
 .man > * { animation: scroll-in .25s both; animation-delay: calc(var(--i) * 70ms); }
 .crt::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 10;
   background: repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / .18) 2px 3px); }
@@ -25,3 +25,5 @@ body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
 .md .hljs-number, .md .hljs-literal { color: var(--color-purple); }
 .md .hljs-type, .md .hljs-built_in { color: var(--color-cyan); }
 .md .hljs-params, .md .hljs-attr { color: var(--color-orange); } .md .hljs-comment { color: var(--color-dim); }
+.keys { display: none; }
+@media (pointer: coarse) { .keys { display: flex; } }

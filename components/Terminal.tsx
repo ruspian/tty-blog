@@ -1,103 +1,106 @@
 "use client";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { getCatalog, readDoc, sendMail, type Item } from "@/app/actions";
-import { isAdmin, login, logout, remove, save, type Result } from "@/app/admin";
-import { openFile, touch } from "@/app/files";
-import Nano from "./Nano";
-import { Doc, Help, Listing, Tree, Usage } from "./Output";
-import { runExtra, applyTheme, EXTRA } from "./extra";
-import { pipeline, suggest, SHELL } from "@/lib/shell";
-import { listFolders, mkdir, transfer, removeDir } from "@/app/fs";
-import { base, parent, resolve } from "@/lib/path";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Less from "./Less";
-import Boot from "./Boot";
-import Neofetch from "./Neofetch";
-import { WHOAMI } from "@/lib/profile";
+import Nano from "./Nano";
+import { useShell, type Initial } from "./useShell";
 
-const COMMANDS = ["ls", "cat", "cd", "whoami", "mail", "help", "sound", "crt", "clear", "man", "pwd", "history", "login", "logout", "rm", "nano", "touch", "neofetch", "tree", "echo", ...EXTRA, ...SHELL, "alias", "unalias", "mkdir", "mv", "cp", "date", "uname"];
-type Entry = { id: number; node: ReactNode };
-type Draft =
-  | { kind: "mail"; email: string; subject?: string; body: string[] }
-  | { kind: "new"; slug: string; title?: string; tags?: string[]; body: string[] }
-  | { kind: "login" }
-  | { kind: "rm"; slug: string };
-const ask = (d: Draft): string => d.kind === "login" ? "Kata sandi:" : d.kind === "rm" ? `rm ${d.slug}? [y/N]`
-  : d.kind === "mail" ? (d.subject === undefined ? "Subjek:" : ">")
-  : d.title === undefined ? "Judul:" : d.tags === undefined ? "Tag (pisahkan spasi):" : ">";
+type Search = { query: string; index: number };
 
-export default function Terminal({ initial }: { initial: Item[] }) {
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => { void isAdmin().then(setAdmin); }, []);
-  const [items, setItems] = useState(initial);
-  const [log, setLog] = useState<Entry[]>([{ id: 0, node: <Boot /> }]);
+export default function Terminal({ initial }: { initial: Initial }) {
+  const shell = useShell(initial);
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
-  const [cwd, setCwd] = useState("~");
-  const [folders, setFolders] = useState<string[]>([]);
-  useEffect(() => { void listFolders().then(setFolders); }, []);
-  const cwdRef = useRef("~");
-  const failed = useRef(false);
-  const aliases = useRef<Map<string, string>>(new Map([["ll", "ls -l"]]));
-  const [pager, setPager] = useState<string | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
-  const [pos, setPos] = useState(0);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<{ slug: string; text: string } | null>(null);
-  const [crt, setCrt] = useState(false);
-  const [sound, setSound] = useState(false);
+  const [search, setSearch] = useState<Search | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const audio = useRef<AudioContext | null>(null);
-  const nextId = useRef(1);
+  const recall = useRef({ index: -1, draft: "" });
+  const kill = useRef("");
 
-  useEffect(() => {
-    try { applyTheme(localStorage.getItem("theme") ?? "monokai"); setCrt(localStorage.getItem("crt") === "on"); setSound(localStorage.getItem("sound") === "on"); } catch {}
-  }, []);
-  useEffect(() => { end.current?.previousElementSibling?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [log]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [shell.log, shell.prompt, value]);
 
+  // Ctrl+W tidak bisa dicegat (browser menutup tab), jadi minta konfirmasi kalau baris masih terisi.
   useEffect(() => {
-    const open = () => {
-      const slug = location.hash.slice(1);
-      if (slug) void readDoc(slug).then((d) => { if (d) setLog((l) => [...l, { id: nextId.current++, node: <Doc source={d.markdown} /> }]); });
-    };
-    open(); window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
-  }, []);
+    if (!value) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [value]);
 
-  const print = (node: ReactNode) => setLog((l) => [...l, { id: nextId.current++, node }]);
-  const fail = (text: string) => { failed.current = true; print(<p className="text-pink">{text}</p>); };
-  useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem("history") ?? "[]");
-      if (Array.isArray(saved)) { const h = saved.filter((x): x is string => typeof x === "string"); setHistory(h); setPos(h.length); }
-    } catch {}
-  }, []);
-  useEffect(() => { try { if (history.length) localStorage.setItem("history", JSON.stringify(history.slice(-200))); } catch {} }, [history]);
-  const set = (v: string) => { setValue(v); setCaret(v.length); };
-  const tags = [...new Set(items.flatMap((i) => i.tags))];
-  const here = (list: string[] = folders) => (list.includes(cwdRef.current) ? cwdRef.current : "");
-  const visible = (all: Item[]) => {
-    const dir = cwdRef.current;
-    if (dir === "projects") return all.filter((i) => i.kind === "project");
-    if (dir === "~" || folders.includes(dir)) return all.filter((i) => parent(i.slug) === here());
-    return all.filter((i) => i.tags.includes(dir));
+  const set = (v: string, cursor = v.length) => {
+    setValue(v);
+    setCaret(cursor);
+    requestAnimationFrame(() => input.current?.setSelectionRange(cursor, cursor));
   };
-  const prompt = draft ? ask(draft) : `${admin ? "root" : "guest"}@terminal:${cwd}${admin ? "#" : "$"}`;
+  const reset = () => { recall.current = { index: -1, draft: "" }; setSearch(null); };
+  const focus = () => setTimeout(() => input.current?.focus());
 
-  const candidates = (): string[] => {
-    const [cmd, arg] = value.split(" ");
-    if (arg === undefined) return COMMANDS.filter((c) => admin || !["logout", "new", "rm", "nano", "touch", "publish", "unpublish", "inbox"].includes(c));
-    const args = cmd === "nano" || cmd === "cat" || cmd === "rm" ? [...items.map((i) => i.slug), ...folders].map((s) => (here() && s.startsWith(`${here()}/`) ? s.slice(here().length + 1) : s)) : cmd === "cd" ? ["~", "projects", ...tags] : cmd === "sound" || cmd === "crt" ? ["on", "off"] : [];
-    return args.map((a) => `${cmd} ${a}`);
+  const enter = () => {
+    const line = value;
+    if (shell.busy && !shell.question) return;
+    set("");
+    reset();
+    void shell.submit(line);
   };
-  const matches = value && !draft ? candidates().filter((c) => c.startsWith(value) && c !== value) : [];
-  const ghost = caret === value.length ? (matches[0]?.slice(value.length) ?? "") : "";
+  const tab = () => {
+    if (shell.question) return;
+    const cursor = input.current?.selectionStart ?? value.length;
+    const done = shell.tab(value, cursor);
+    if (done.options.length) shell.listOptions(value, done.options);
+    else set(done.line, done.cursor);
+  };
+  const browse = (step: -1 | 1) => {
+    if (shell.question) return;
+    const all = shell.history.current;
+    const r = recall.current;
+    if (r.index < 0) { r.index = all.length; r.draft = value; }
+    r.index = Math.max(0, Math.min(all.length, r.index + step));
+    set(all[r.index] ?? r.draft);
+  };
+  const interrupt = () => { shell.interrupt(value); set(""); reset(); };
 
-  const shown = draft?.kind === "login" ? "*".repeat(value.length) : value;
+  /** Ctrl+R: cari mundur di riwayat */
+  const find = (query: string, from: number) => {
+    const all = shell.history.current;
+    for (let i = Math.min(from, all.length - 1); i >= 0; i--) {
+      if (all[i]?.includes(query)) { setSearch({ query, index: i }); return set(all[i] ?? ""); }
+    }
+    setSearch({ query, index: from });
+  };
+
+  const control = (key: string, at: number): boolean => {
+    switch (key) {
+      case "l": shell.clear(); return true;
+      case "a": set(value, 0); return true;
+      case "e": set(value); return true;
+      case "u": kill.current = value.slice(0, at); set(value.slice(at), 0); return true;
+      case "k": kill.current = value.slice(at); set(value.slice(0, at), at); return true;
+      case "w": {
+        const head = value.slice(0, at).replace(/\S+\s*$/, "");
+        kill.current = value.slice(head.length, at);
+        set(head + value.slice(at), head.length);
+        return true;
+      }
+      case "y": set(value.slice(0, at) + kill.current + value.slice(at), at + kill.current.length); return true;
+      case "p": browse(-1); return true;
+      case "n": browse(1); return true;
+      case "f": set(value, Math.min(value.length, at + 1)); return true;
+      case "b": set(value, Math.max(0, at - 1)); return true;
+      case "h": if (at) set(value.slice(0, at - 1) + value.slice(at), at - 1); return true;
+      case "d":
+        if (value) set(value.slice(0, at) + value.slice(at + 1), at);
+        else if (shell.question) interrupt();
+        else void shell.exit();
+        return true;
+      case "r":
+        if (!shell.question) find(search?.query ?? value, search ? search.index - 1 : shell.history.current.length - 1);
+        return true;
+      default: return false;
+    }
+  };
 
   const click = () => {
-    if (!sound) return;
+    if (!shell.sound) return;
     const ctx = (audio.current ??= new AudioContext());
     void ctx.resume();
     const osc = ctx.createOscillator(), gain = ctx.createGain();
@@ -107,206 +110,68 @@ export default function Terminal({ initial }: { initial: Item[] }) {
     osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.03);
   };
 
-  const report = (res: Result, done: string) => { if (res.ok) print(<p className="text-green">{done}</p>); else fail(res.error); };
-
-  const compose = async (d: Draft, line: string) => {
-    if (d.kind === "login") { setDraft(null); const res = await login(line); setAdmin(res.ok); setItems(await getCatalog()); return report(res, "Berhasil masuk. Coba: nano halo.md"); }
-    if (d.kind === "rm") {
-      setDraft(null);
-      if (line.toLowerCase() !== "y") return print(<p className="text-dim">dibatalkan</p>);
-      report(await remove(d.slug), `${d.slug} dihapus`);
-      return setItems(await getCatalog());
-    }
-    if (d.kind === "mail" && d.subject === undefined) return setDraft({ ...d, subject: line });
-    if (d.kind === "new" && d.title === undefined) return setDraft({ ...d, title: line });
-    if (d.kind === "new" && d.tags === undefined) return setDraft({ ...d, tags: line.toLowerCase().split(/\s+/).filter(Boolean) });
-    if (line !== ".") return setDraft({ ...d, body: [...d.body, line] });
-    const body = d.body.join("\n");
-    if (d.kind === "mail") {
-      const res = await sendMail({ email: d.email, subject: d.subject, body });
-      if (res.ok) setDraft(null);
-      return report(res, "Pesan tersimpan. Terima kasih.");
-    }
-    const res = await save({ slug: d.slug, title: d.title, tags: d.tags, body });
-    if (res.ok) { setDraft(null); setItems(await getCatalog()); }
-    report(res, `${d.slug} disimpan`);
-  };
-
-  const run = async (line: string) => {
-    const [cmd = "", ...rest] = line.trim().split(/\s+/);
-    const flags = rest.filter((w) => w.startsWith("-"));
-    const arg = rest.find((w) => !w.startsWith("-")) ?? "";
-    if (COMMANDS.includes(cmd) && (flags.includes("--help") || flags.includes("-h"))) return print(<Usage name={cmd} />);
-    switch (cmd) {
-      case "": return;
-      case "man": if (arg) return print(<Usage name={arg} />);
-      case "help": return print(<Help admin={admin} />);
-      case "ls": {
-        const [all, dirs] = await Promise.all([getCatalog(), listFolders()]);
-        setItems(all); setFolders(dirs);
-        const target = arg ? resolve(here(dirs), arg) : here(dirs);
-        if (arg && target && !dirs.includes(target)) return fail(`ls: ${arg}: folder tidak ditemukan`);
-        const filtered = !arg && cwdRef.current !== "~" && !dirs.includes(cwdRef.current);
-        const files = filtered ? visible(all) : all.filter((i) => parent(i.slug) === target).map((i) => ({ ...i, slug: base(i.slug) }));
-        const subdirs = filtered ? [] : dirs.filter((d) => parent(d) === target);
-        if (subdirs.length) print(<p className="text-cyan">{subdirs.map((d) => `📂 ${base(d)}/`).join("   ")}</p>);
-        return files.length || !subdirs.length ? print(<Listing items={files} long={flags.some((f) => f.includes("l"))} />) : undefined;
-      }
-      case "cat": { const doc = await readDoc(arg); return doc ? print(<Doc source={doc.markdown} />) : fail(`cat: ${arg || "?"}: berkas tidak ditemukan`); }
-      case "cd": {
-        const to = ["", "~", ".."].includes(arg) ? "~" : arg.replace(/^#|\/$/g, "");
-        return to === "~" || to === "projects" || tags.includes(to) ? (cwdRef.current = to, setCwd(to)) : fail(`cd: ${arg}: topik tidak ditemukan`);
-      }
-      case "whoami": return print(<Doc source={WHOAMI} />);
-      case "neofetch": return print(<Neofetch posts={items.filter((i) => i.kind === "post").length} projects={items.filter((i) => i.kind === "project").length} />);
-      case "tree": return print(<Tree items={visible(items)} />);
-      case "echo": return print(<p>{rest.join(" ")}</p>);
-      case "date": return print(<p>{new Date().toLocaleString("id-ID", { dateStyle: "full", timeStyle: "medium" })}</p>);
-      case "uname": return print(<p>{flags.includes("-a") ? "Terminal terminal 1.0 web monokai x86_64" : "Terminal"}</p>);
-      case "mail":
-        if (!/^\S+@\S+\.\S+$/.test(arg)) return fail("cara pakai: mail <email-kamu>");
-        setDraft({ kind: "mail", email: arg, body: [] });
-        return print(<p className="text-dim">Ketik subjek, lalu isi pesan. Baris berisi "." saja untuk mengirim. Ctrl+C untuk batal.</p>);
-      case "sound": case "crt": {
-        if (arg !== "on" && arg !== "off") return fail(`cara pakai: ${cmd} on|off`);
-        (cmd === "crt" ? setCrt : setSound)(arg === "on");
-        try { localStorage.setItem(cmd, arg); } catch {}
-        return print(<p className="text-green">{cmd} {arg}</p>);
-      }
-      case "pwd": return print(<p>{admin ? "/root" : "/home/guest"}/{cwdRef.current === "~" ? "" : cwdRef.current}</p>);
-      case "history": return print(<pre>{[...history, line].map((h, i) => `${i + 1}  ${h}`).join("\n")}</pre>);
-      case "login": return setDraft({ kind: "login" });
-      case "logout": await logout(); setAdmin(false); setItems(await getCatalog()); return print(<p className="text-dim">sudah keluar</p>);
-      case "rm": return arg ? setDraft({ kind: "rm", slug: arg }) : fail("cara pakai: rm <slug>");
-      case "nano": {
-        if (!arg) return fail("cara pakai: nano <file>");
-        const res = await openFile(arg);
-        return res.ok ? setEditing({ slug: arg, text: res.text }) : fail(res.error);
-      }
-      case "touch": {
-        const res = await touch(arg);
-        if (!res.ok) return fail(res.error);
-        return setItems(await getCatalog());
-      }
-      case "clear": return setLog([]);
-      default: if (await runExtra(cmd, rest, items, print)) return; { const near = suggest(cmd, COMMANDS); return fail(`${cmd}: perintah tidak ditemukan. ${near ? `maksud kamu "${near}"?` : "coba help"}`); }
-    }
-  };
-
-  const single = async (part: string) => {
-    const [first = "", ...others] = part.split(/\s+/);
-    const line = [aliases.current.get(first) ?? first, ...others].join(" ");
-    const [cmd = "", ...rest] = line.split(/\s+/);
-    if (cmd === "alias") {
-      const m = /^([\w-]+)=(.+)$/.exec(rest.join(" "));
-      if (m) return void aliases.current.set(m[1] ?? "", (m[2] ?? "").replace(/^['"]|['"]$/g, ""));
-      return print(<pre>{[...aliases.current].map(([k, v]) => `alias ${k}='${v}'`).join("\n")}</pre>);
-    }
-    if (cmd === "unalias") return void aliases.current.delete(rest[0] ?? "");
-    if ((line.includes("|") || SHELL.includes(cmd)) && !rest.includes("--help")) {
-      const out = await pipeline(line.split(/\s+/).map((w) => (items.some((i) => i.slug === resolve(here(), w)) ? resolve(here(), w) : w)).join(" "), visible(items), history);
-      if ("error" in out) return fail(out.error);
-      return out.page ? setPager(out.text) : print(<pre className="whitespace-pre-wrap">{out.text}</pre>);
-    }
-    const args = rest.filter((a) => !a.startsWith("-"));
-    const dirs = await listFolders();
-    setFolders(dirs);
-    const at = (a: string) => resolve(here(dirs), a);
-    if (cmd === "cd" && args[0]) {
-      const to = at(args[0]);
-      if (to === "" || dirs.includes(to)) { cwdRef.current = to || "~"; return setCwd(to || "~"); }
-    }
-    if (["mkdir", "mv", "cp"].includes(cmd) || (cmd === "rm" && rest.some((a) => /^-\w*r/.test(a)))) {
-      const [a, b] = args;
-      if (!a || ((cmd === "mv" || cmd === "cp") && !b)) return fail(`cara pakai: ${cmd === "rm" ? "rm -rf <folder>" : cmd === "mkdir" ? "mkdir <folder>" : `${cmd} <asal> <tujuan>`}`);
-      if (cmd === "rm" && !rest.some((f) => /^-\w*f/.test(f))) return fail(`rm: menghapus folder beserta isinya butuh: rm -rf ${a}`);
-      const res = cmd === "mkdir" ? await mkdir(at(a)) : cmd === "rm" ? await removeDir(at(a)) : await transfer(at(a), at(b ?? ""), cmd === "cp");
-      if (!res.ok) return fail(res.error);
-      setItems(await getCatalog());
-      return setFolders(await listFolders());
-    }
-    const known = new Set(items.map((i) => i.slug));
-    const creates = cmd === "nano" || cmd === "touch";
-    const full = cmd === "echo" || cmd === "ls" || cmd === "cd" ? line : line.split(/\s+/).map((w, i) => (i && !w.startsWith("-") && w !== "|" && (creates || known.has(at(w))) ? at(w) : w)).join(" ");
-    await run(full);
-  };
-
-  const execute = async (raw: string) => {
-    const line = raw.trim().replaceAll("!!", history.at(-1) ?? "");
-    const parts = line.startsWith("alias ") ? [line] : line.split(/(&&|;)/);
-    for (let i = 0; i < parts.length; i += 2) {
-      if (parts[i - 1] === "&&" && failed.current) break;
-      failed.current = false;
-      await single((parts[i] ?? "").trim());
-    }
-  };
-
-  const submit = async () => {
-    const line = value;
-    set(""); setBusy(true);
-    print(<p><span className="text-green">{prompt}</span> {draft?.kind === "login" ? "" : line}</p>);
-    if (!draft && line.trim()) { setHistory((h) => [...h, line]); setPos(history.length + 1); }
-    try { await (draft ? compose(draft, line) : execute(line)); }
-    catch { fail("Galat I/O: server atau database tidak bisa dihubungi. Jalankan lagi perintahnya."); }
-    finally { setBusy(false); }
-  };
-
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     click();
-    if (e.ctrlKey && ["l", "a", "e", "u", "r"].includes(e.key)) {
-      e.preventDefault();
-      const move = (p: number) => { input.current?.setSelectionRange(p, p); setCaret(p); };
-      if (e.key === "l") setLog([]);
-      if (e.key === "a") move(0);
-      if (e.key === "e") move(value.length);
-      if (e.key === "u") set("");
-      if (e.key === "r" && !draft) set([...history].reverse().find((h) => h !== value && h.includes(value)) ?? value);
+    const at = e.currentTarget.selectionStart ?? value.length;
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Ctrl+C tetap menyalin kalau ada teks terpilih.
+      if (key === "c") {
+        if (at === e.currentTarget.selectionEnd && !window.getSelection()?.toString()) { e.preventDefault(); interrupt(); }
+      } else if (control(key, at)) e.preventDefault();
       return;
     }
-    if (e.key === "Enter" && !busy && !e.nativeEvent.isComposing) void submit();
-    else if (e.key === "Tab" && !e.shiftKey && matches[0]) {
-      e.preventDefault();
-      set(matches[0]);
-      if (matches.length > 1) print(<p className="text-dim">{matches.join("   ")}</p>);
-    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !draft) {
-      e.preventDefault();
-      const p = Math.max(0, Math.min(history.length, pos + (e.key === "ArrowUp" ? -1 : 1)));
-      setPos(p); set(history[p] ?? "");
-    } else if (e.ctrlKey && e.key === "c" && input.current?.selectionStart === input.current?.selectionEnd) {
-      setDraft(null); set(""); print(<p className="text-dim">^C</p>);
-    }
+    if (search && (e.key === "Escape" || e.key.startsWith("Arrow"))) setSearch(null);
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) enter();
+    else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); setSearch(null); tab(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); browse(-1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); browse(1); }
   };
 
-  const closeEditor = (saved: boolean) => {
-    setEditing(null);
-    if (saved) void getCatalog().then(setItems);
-    setTimeout(() => input.current?.focus());
-  };
+  const atEnd = caret === value.length && !!value && !shell.question && !search;
+  const preview = atEnd ? shell.tab(value, caret) : null;
+  const ghost = preview && preview.line.startsWith(value) ? preview.line.slice(value.length).trimEnd() : "";
+  const secret = !!shell.question?.secret;
+  const shown = secret ? "" : value;
+  const prompt = search ? `(reverse-i-search)'${search.query}':` : shell.prompt;
 
   return (
     <>
-    {editing && <Nano slug={editing.slug} initial={editing.text} onClose={closeEditor} />}
-    {pager !== null && <Less text={pager} onClose={() => { setPager(null); setTimeout(() => input.current?.focus()); }} />}
-    <main className={`flex h-dvh flex-col ${crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
-      <div className="flex-1 overflow-y-auto p-4"><div className="space-y-2" role="log" aria-live="polite">
-        {log.map((e) => <div key={e.id}>{e.node}</div>)}<div ref={end} />
-      </div>
-      <div className="flex gap-2 pt-2">
-        <label htmlFor="tty" className="text-green">{prompt}</label>
-        <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-all">
-          <div aria-hidden>
-            {shown.slice(0, caret)}
-            <span className="cursor">{shown[caret] ?? ghost[0] ?? " "}</span>
-            {shown.slice(caret + 1)}
-            <span className="ghost">{ghost.slice(1)}</span>
-          </div>
-          <input id="tty" type={draft?.kind === "login" ? "password" : "text"} ref={input} autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false}
-            className="absolute inset-0 w-full bg-transparent text-transparent caret-transparent outline-none"
-            value={value}
-            onChange={(e) => { setValue(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)} onKeyDown={onKey} />
+    {shell.editing && <Nano slug={shell.editing.slug} initial={shell.editing.text} onClose={(saved) => { shell.closeEditor(saved); focus(); }} />}
+    {shell.pager !== null && <Less text={shell.pager} onClose={() => { shell.closePager(); focus(); }} />}
+    <main className={`flex h-dvh flex-col ${shell.crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
+      <div className="flex-1 overflow-y-auto p-4">
+        <div role="log" aria-live="polite">
+          {shell.log.map((l) => <div key={l.id}>{l.node}</div>)}
         </div>
+        <div className="flex gap-[1ch]">
+          <label htmlFor="tty" className="text-green">{shell.busy && !shell.question ? "" : prompt}</label>
+          <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-all">
+            <div aria-hidden>
+              {shown.slice(0, caret)}
+              <span className="cursor">{shown[caret] ?? ghost[0] ?? " "}</span>
+              {shown.slice(caret + 1)}
+              <span className="ghost">{ghost.slice(1)}</span>
+            </div>
+            <input id="tty" type={secret ? "password" : "text"} ref={input} autoFocus autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="send"
+              className="absolute inset-0 w-full bg-transparent text-transparent caret-transparent outline-none"
+              value={value}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (search) return find(v.startsWith(value) ? search.query + v.slice(value.length) : search.query.slice(0, -1), shell.history.current.length - 1);
+                setValue(v);
+                setCaret(e.target.selectionStart ?? v.length);
+              }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)} onKeyDown={onKey} />
+          </div>
+        </div>
+        <div ref={end} />
       </div>
+      {/* Keyboard HP tidak punya Tab, panah, atau Ctrl. */}
+      <div className="keys gap-2 bg-panel p-2">
+        {([["Tab", tab], ["↑", () => browse(-1)], ["↓", () => browse(1)], ["^C", interrupt]] as const).map(([name, action]) => (
+          <button key={name} type="button" className="flex-1 border border-dim py-2" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); action(); input.current?.focus(); }}>{name}</button>
+        ))}
       </div>
     </main>
     </>
