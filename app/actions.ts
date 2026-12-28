@@ -28,12 +28,12 @@ export async function getCatalog(): Promise<Item[]> {
   const admin = await isAdmin();
   const tags = { select: { name: true } };
   const [posts, projects] = await Promise.all([
-    db.post.findMany({ where: admin ? {} : { draft: false }, select: { slug: true, title: true, draft: true, createdAt: true, tags }, orderBy: { createdAt: "desc" } }),
-    db.project.findMany({ select: { slug: true, name: true, tags }, orderBy: { name: "asc" } }),
+    db.post.findMany({ where: admin ? {} : { draft: false }, select: { slug: true, title: true, content: true, draft: true, createdAt: true, tags }, orderBy: { createdAt: "desc" } }),
+    db.project.findMany({ select: { slug: true, name: true, description: true, tags }, orderBy: { name: "asc" } }),
   ]);
   return [
-    ...posts.map((p): Item => ({ kind: "post", slug: p.slug, title: p.title, tags: p.tags.map((t) => t.name), draft: p.draft, date: p.createdAt.toISOString() })),
-    ...projects.map((p): Item => ({ kind: "project", slug: p.slug, title: p.name, tags: p.tags.map((t) => t.name), draft: false, date: null })),
+    ...posts.map((p): Item => ({ kind: "post", slug: p.slug, title: p.title, tags: p.tags.map((t) => t.name), draft: p.draft, date: p.createdAt.toISOString(), size: Buffer.byteLength(p.content) })),
+    ...projects.map((p): Item => ({ kind: "project", slug: p.slug, title: p.name, tags: p.tags.map((t) => t.name), draft: false, date: null, size: Buffer.byteLength(p.description) })),
   ];
 }
 

@@ -4,7 +4,7 @@ import { PROFILE, WHOAMI } from "@/lib/profile";
 import { Markdown } from "../Output";
 import Neofetch from "../Neofetch";
 import { count } from "@/lib/shell/flags";
-import { at } from "./util";
+import { at, copy } from "./util";
 import type { Command, Ctx, Io } from "./types";
 
 const CANCEL = ".batal";
@@ -44,15 +44,17 @@ async function write(io: Io, slug: string | null) {
 
 export const CONTENT: Command[] = [
   {
-    name: "search", usage: "search [-l] [-n jumlah] <kata>", desc: "cari isi artikel dan proyek",
-    options: [["-l", "hanya nama berkas"], ["-n", "batasi jumlah hasil", "jumlah"]],
+    name: "search", usage: "search [-lT] [-t tag] [-n jumlah] <kata>", desc: "cari isi artikel dan proyek",
+    options: [["-l", "hanya nama berkas"], ["-T", "cari di judul saja"], ["-t", "hanya yang punya tag ini", "tag"], ["-n", "batasi jumlah hasil", "jumlah"]],
     examples: ["search shell", "search -l -n 3 next"],
     run: async (io) => {
       const limit = count(io, "-n", 20);
       if (limit === null) return { err: "search: jumlah tidak valid" };
       const q = io.args.join(" ");
       if (!q) return { err: "cara pakai: search <kata>" };
-      const hits = (await search(q)).slice(0, limit);
+      const tag = io.values.get("-t");
+      const tagged = (slug: string) => !tag || !!io.ctx.vfs().file(slug)?.tags.includes(tag);
+      const hits = (await search(q)).filter((h) => tagged(h.slug) && (!io.flags.has("-T") || h.title.toLowerCase().includes(q.toLowerCase()))).slice(0, limit);
       if (!hits.length) return { out: "tidak ada hasil", code: 1 };
       if (io.flags.has("-l")) return { out: hits.map((h) => h.slug).join("\n") };
       return {
@@ -62,13 +64,17 @@ export const CONTENT: Command[] = [
     },
   },
   {
-    name: "open", usage: "open [-p] <berkas>", desc: "buka halaman artikel", complete: "path",
-    options: [["-p", "cetak alamatnya saja"]], examples: ["open hello-tty.md"],
+    name: "open", usage: "open [-pc] <berkas>", desc: "buka halaman artikel", complete: "path",
+    options: [["-p", "cetak alamatnya saja"], ["-c", "salin tautan lengkap ke clipboard"]], examples: ["open hello-tty.md"],
     run: async (io) => {
       const doc = await readDoc(at(io, io.args[0] ?? ""));
       if (!doc) return { err: "cara pakai: open <berkas>" };
       const url = doc.post ? `/p/${doc.slug}` : /https:\/\/\S+$/.exec(doc.body)?.[0];
       if (!url || !doc.public) return { err: `open: ${io.args[0]}: tidak punya halaman publik` };
+      if (io.flags.has("-c")) {
+        const full = new URL(url, location.origin).href;
+        return (await copy(full)) ? { out: `disalin: ${full}` } : { err: `open: clipboard diblokir browser, salin manual: ${full}` };
+      }
       if (io.flags.has("-p")) return { out: url };
       return { node: <Link href={url} target="_blank" rel="noreferrer" className="text-cyan underline">{url}</Link> };
     },
@@ -83,8 +89,8 @@ export const CONTENT: Command[] = [
     },
   },
   {
-    name: "comments", usage: "comments [-n jumlah] <artikel.md>", desc: "baca komentar", complete: "path",
-    options: [["-n", "hanya n komentar terbaru", "jumlah"]], examples: ["comments -n 5 hello-tty.md"],
+    name: "comments", usage: "comments [-r] [-n jumlah] <artikel.md>", desc: "baca komentar", complete: "path",
+    options: [["-n", "hanya n komentar terbaru", "jumlah"], ["-r", "urutkan dari yang terlama"]], examples: ["comments -n 5 hello-tty.md"],
     run: async (io) => {
       const limit = count(io, "-n", 50);
       if (limit === null) return { err: "comments: jumlah tidak valid" };
@@ -92,34 +98,45 @@ export const CONTENT: Command[] = [
       const doc = await readDoc(at(io, io.args[0]));
       if (!doc?.post) return { err: `comments: ${io.args[0]}: artikel tidak ditemukan` };
       const notes = (await listNotes(doc.slug)).slice(0, limit);
+      if (io.flags.has("-r")) notes.reverse();
       return { out: notes.length ? show(notes) : "belum ada komentar" };
     },
   },
   {
-    name: "guestbook", usage: "guestbook [-n jumlah] [sign]", desc: "buku tamu", complete: ["sign"],
-    options: [["-n", "hanya n isian terbaru", "jumlah"]], examples: ["guestbook", "guestbook sign"],
+    name: "guestbook", usage: "guestbook [-r] [-n jumlah] [sign]", desc: "buku tamu", complete: ["sign"],
+    options: [["-n", "hanya n isian terbaru", "jumlah"], ["-r", "urutkan dari yang terlama"]], examples: ["guestbook", "guestbook sign"],
     run: async (io) => {
       if (io.args[0] === "sign") return write(io, null);
       const limit = count(io, "-n", 50);
       if (limit === null) return { err: "guestbook: jumlah tidak valid" };
       const notes = (await listNotes(null)).slice(0, limit);
+      if (io.flags.has("-r")) notes.reverse();
       return { out: `${notes.length ? show(notes) : "buku tamu masih kosong"}\n\nIsi dengan: guestbook sign` };
     },
   },
   {
-    long: "Tanpa argumen menampilkan antrean.",
-    examples: ["moderate", "moderate ok <id>"],
-    name: "moderate", usage: "moderate [ok|rm <id>]", desc: "setujui atau hapus komentar", admin: true, complete: (args) => (args.length ? null : ["ok", "rm"]),
+    long: "Tanpa argumen menampilkan antrean. Bisa beberapa id sekaligus.",
+    examples: ["moderate", "moderate ok <id> <id>", "moderate -a ok"],
+    options: [["-a", "terapkan ke semua antrean (rm minta konfirmasi)"]],
+    name: "moderate", usage: "moderate [-a] [ok|rm <id...>]", desc: "setujui atau hapus komentar", admin: true, complete: (args) => (args.length ? null : ["ok", "rm"]),
     run: async (io) => {
-      const [action, id] = io.args;
-      if (!action) {
-        const notes = await pendingNotes();
-        if (!notes) return { err: "akses ditolak, login dulu" };
-        return { out: notes.map((n) => `${n.id}  [${n.on ?? "buku tamu"}] ${n.name}: ${n.body}`).join("\n") || "tidak ada antrean" };
+      const [action, ...given] = io.args;
+      const all = io.flags.has("-a");
+      const pending = !action || all ? await pendingNotes() : [];
+      if (!pending) return { err: "akses ditolak, login dulu" };
+      if (!action) return { out: pending.map((n) => `${n.id}  [${n.on ?? "buku tamu"}] ${n.name}: ${n.body}`).join("\n") || "tidak ada antrean" };
+      const ids = all ? pending.map((n) => n.id) : given;
+      if (all && !ids.length) return { out: "tidak ada antrean" };
+      if ((action !== "ok" && action !== "rm") || !ids.length) return { err: "cara pakai: moderate [-a] [ok|rm <id...>]" };
+      if (all && action === "rm" && (await io.ctx.ask(`moderate: hapus ${ids.length} kiriman? [y/N]`))?.toLowerCase() !== "y") return {};
+      let done = 0;
+      const errors: string[] = [];
+      for (const id of ids) {
+        const res = await moderate(id, action === "ok");
+        if (res.ok) done++;
+        else errors.push(`${id}: ${res.error}`);
       }
-      if ((action !== "ok" && action !== "rm") || !id) return { err: "cara pakai: moderate [ok|rm <id>]" };
-      const res = await moderate(id, action === "ok");
-      return res.ok ? { out: action === "ok" ? "disetujui" : "dihapus" } : { err: res.error };
+      return { out: done ? `${done} kiriman ${action === "ok" ? "disetujui" : "dihapus"}` : undefined, err: errors.join("\n") || undefined };
     },
   },
   {
