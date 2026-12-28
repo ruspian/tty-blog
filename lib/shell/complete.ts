@@ -17,7 +17,7 @@ function paths(ctx: CompleteContext, typed: string, onlyDirs: boolean): Candidat
   const head = typed.slice(0, cut);
   const dir = ctx.vfs.locate(ctx.cwd, head || ".");
   if (!ctx.vfs.isDir(dir)) return [];
-  return ctx.vfs.list(dir).filter((e) => !onlyDirs || !e.item).map((e) => {
+  return ctx.vfs.list(dir).filter((e) => (!onlyDirs || !e.item) && (typed.slice(cut).startsWith(".") || !e.name.startsWith("."))).map((e) => {
     const slash = e.item ? "" : "/";
     return { value: head + e.name + slash, label: e.name + slash, dir: !e.item };
   });

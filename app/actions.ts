@@ -4,10 +4,11 @@ import { db } from "@/lib/db";
 import { isAdmin, type Result } from "./admin";
 import { PATH } from "@/lib/path";
 import { allow, clientIp } from "@/lib/server";
+import { CHAMPION, gameCatalog, gameFiles } from "@/lib/game/server";
 import { formatDate, readingTime } from "@/lib/profile";
 import type { Item } from "@/lib/shell/vfs";
 
-export type Doc = { slug: string; meta: string; body: string; post: boolean; public: boolean };
+export type Doc = { slug: string; meta: string; body: string; post: boolean; public: boolean; raw?: boolean };
 export type Hit = { slug: string; title: string; snippet: string };
 export type Note = { id: string; name: string; body: string; date: string; on: string | null };
 
@@ -20,7 +21,7 @@ const mailSchema = z.object({
 const noteSchema = z.object({
   slug: slugSchema.nullable(),
   name: z.string().trim().min(1).max(40),
-  body: z.string().trim().min(1).max(1000),
+  body: z.string().trim().min(1).max(1000).refine((b) => !b.startsWith(CHAMPION)),
 });
 const invalid = (error: z.ZodError): Result => ({ ok: false, error: `input tidak valid: ${error.issues.map((i) => i.path.join(".")).join(", ")}` });
 
@@ -32,6 +33,7 @@ export async function getCatalog(): Promise<Item[]> {
     db.project.findMany({ select: { slug: true, name: true, description: true, tags }, orderBy: { name: "asc" } }),
   ]);
   return [
+    ...(await gameCatalog()).items,
     ...posts.map((p): Item => ({ kind: "post", slug: p.slug, title: p.title, tags: p.tags.map((t) => t.name), draft: p.draft, date: p.createdAt.toISOString(), size: Buffer.byteLength(p.content) })),
     ...projects.map((p): Item => ({ kind: "project", slug: p.slug, title: p.name, tags: p.tags.map((t) => t.name), draft: false, date: null, size: Buffer.byteLength(p.description) })),
   ];
@@ -39,6 +41,9 @@ export async function getCatalog(): Promise<Item[]> {
 
 /** count = true hanya saat artikel benar-benar dibaca (glow/less). */
 export async function readDoc(input: string, count = false): Promise<Doc | null> {
+  // Berkas teka-teki ada di memori server, hanya yang sudah terbuka untuk pengunjung ini.
+  const secret = typeof input === "string" ? (await gameFiles()).get(input) : undefined;
+  if (secret !== undefined) return { slug: input, meta: "", body: secret, post: false, public: false, raw: true };
   const parsed = slugSchema.safeParse(input);
   if (!parsed.success) return null;
   const slug = parsed.data;
@@ -96,7 +101,7 @@ export async function addNote(input: unknown): Promise<Result> {
 }
 
 export async function listNotes(slug: string | null): Promise<Note[]> {
-  const where = slug === null ? { postId: null } : { post: { slug: slugSchema.parse(slug), draft: false } };
+  const where = slug === null ? { postId: null, NOT: { body: { startsWith: CHAMPION } } } : { post: { slug: slugSchema.parse(slug), draft: false } };
   const rows = await db.comment.findMany({ where: { ...where, approved: true }, orderBy: { createdAt: "desc" }, take: 50 });
   return rows.map((c) => ({ id: c.id, name: c.name, body: c.body, date: formatDate(c.createdAt, "medium"), on: slug }));
 }

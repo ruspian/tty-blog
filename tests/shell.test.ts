@@ -4,6 +4,7 @@ import { complete, type Spec } from "../lib/shell/complete";
 import { expandAliases, expandHistory, parse, raw, tokenize } from "../lib/shell/parse";
 import { runLine, type Host } from "../lib/shell/run";
 import { createVfs, glob, type Item } from "../lib/shell/vfs";
+import { buildLevels } from "../lib/game/story";
 import { count, parseFlags, type Option } from "../lib/shell/flags";
 import { allDirs, autocd, highlight, jump, matching, suggestion } from "../lib/shell/zsh";
 
@@ -107,4 +108,18 @@ test("flag gabungan, bernilai, dan tidak dikenal", () => {
   assert.equal(count(short, "-n", 10), 3);
   assert.ok("error" in parse("-z"));
   assert.ok("error" in parse("-n"));
+});
+test("teka-teki: kode bergantung pada kunci", () => {
+  const a = buildLevels("kunci-rahasia-pertama");
+  const b = buildLevels("kunci-rahasia-kedua!!");
+  assert.equal(a.length, 14);
+  assert.notEqual(a[0]?.code, b[0]?.code);
+  assert.equal(new Set(a.map((l) => l.code)).size, 14);
+});
+test("berkas tersembunyi tidak ikut Tab", () => {
+  const hidden = createVfs([item(".rahasia.md"), item("biasa.md")], []);
+  const at = (line: string) => complete(line, line.length, { specs, aliases, vfs: hidden, cwd: "" }).line;
+  assert.equal(at("cat b"), "cat biasa.md ");
+  assert.equal(at("cat r"), "cat r");
+  assert.equal(at("cat ."), "cat .rahasia.md ");
 });

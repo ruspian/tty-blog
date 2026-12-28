@@ -2,9 +2,10 @@
 import { db } from "@/lib/db";
 import { PATH, base, parent } from "@/lib/path";
 import { isAdmin, type Result } from "./admin";
+import { gameCatalog } from "@/lib/game/server";
 
 const no = (error: string): Result => ({ ok: false, error });
-const RESERVED = /^(projects|tags)(\/|$)/;
+const RESERVED = /^(projects|tags|misteri)(\/|$)/;
 const valid = (p: string) => p.length <= 80 && PATH.test(p) && !RESERVED.test(p);
 const isDir = async (p: string) => p === "" || !!(await db.folder.findUnique({ where: { path: p } }));
 const taken = async (p: string) => !!(await db.post.findUnique({ where: { slug: p } })) || !!(await db.project.findUnique({ where: { slug: p } }));
@@ -22,10 +23,11 @@ const slugs = async (prefix: string) => {
 /** Tamu hanya melihat folder yang berisi tulisan terbit atau proyek. */
 export async function listFolders(): Promise<string[]> {
   const folders = (await db.folder.findMany({ orderBy: { path: "asc" } })).map((f) => f.path);
-  if (await isAdmin()) return folders;
+  const game = (await gameCatalog()).folders;
+  if (await isAdmin()) return [...new Set([...folders, ...game])];
   const [posts, projects] = await Promise.all([db.post.findMany({ where: { draft: false }, select: { slug: true } }), db.project.findMany({ select: { slug: true } })]);
   const visible = [...posts, ...projects].map((x) => x.slug);
-  return folders.filter((f) => visible.some((s) => s.startsWith(`${f}/`)));
+  return [...new Set([...folders.filter((f) => visible.some((s) => s.startsWith(`${f}/`))), ...game])];
 }
 
 export async function mkdir(path: string, parents = false): Promise<Result> {

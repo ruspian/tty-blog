@@ -67,11 +67,11 @@ export default function Nano({ slug, initial, readOnly = false, onClose }: Props
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-bg">
+    <div className="screen z-20 flex flex-col bg-bg">
       <div className="bg-fg px-4 text-bg">GNU nano (tty) : {slug}{dirty ? " *" : ""}{readOnly ? " [hanya baca]" : ""}</div>
       <textarea ref={area} autoFocus spellCheck={false} aria-label={slug} value={text} readOnly={readOnly}
         onChange={(e) => update(e.target.value)} onKeyDown={onKey}
-        className="flex-1 resize-none bg-transparent p-4 outline-none" />
+        className="min-h-0 flex-1 resize-none bg-transparent p-4 outline-none" />
       <p className="px-4 text-yellow" role="status">{status}</p>
       <div className="flex flex-wrap gap-6 bg-panel px-4 py-2">
         <button type="button" onClick={() => void write()}>^O Simpan</button>

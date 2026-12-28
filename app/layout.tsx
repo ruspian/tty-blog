@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   openGraph: { title: "guest@terminal: ~", description, type: "website", locale: "id_ID", url: "/" },
   alternates: { canonical: "/", types: { "application/rss+xml": "/rss.xml" } },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return <html lang="id" className={mono.variable}><body>{children}</body></html>;
 }

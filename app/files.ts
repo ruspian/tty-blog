@@ -4,7 +4,7 @@ import { save, isAdmin, type Result } from "./admin";
 import { PATH, parent } from "@/lib/path";
 
 export type Opened = { ok: true; text: string } | { ok: false; error: string };
-const valid = (s: string) => PATH.test(s) && s.length <= 80 && !/^(projects|tags)\//.test(s);
+const valid = (s: string) => PATH.test(s) && s.length <= 80 && !/^(projects|tags|misteri)(\/|$)/.test(s);
 const format = (title: string, tags: { name: string }[], body: string) => `title: ${title}\ntags: ${tags.map((t) => t.name).join(" ")}\n---\n${body}`;
 const missingDir = async (slug: string) => !!parent(slug) && !(await db.folder.findUnique({ where: { path: parent(slug) } }));
 const isFolder = async (slug: string) => !!(await db.folder.findUnique({ where: { path: slug } }));
