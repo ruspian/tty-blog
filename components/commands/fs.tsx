@@ -4,15 +4,17 @@ import { count } from "@/lib/shell/flags";
 import { allDirs } from "@/lib/shell/zsh";
 import type { Entry } from "@/lib/shell/vfs";
 import { Doc, Listing } from "../Output";
-import { at, input, lines, numbered } from "./util";
+import { at, extract, input, lines, numbered } from "./util";
 import type { Command, Io, Result } from "./types";
 
 const label = (e: Entry) => (e.item ? e.name : `${e.name}/`);
-const long = (e: Entry) => {
+const human = (n: number) => (n < 1024 ? `${n}B` : `${(n / 1024).toFixed(1)}K`);
+const long = (e: Entry, readable = false) => {
   const mode = !e.item ? "drwxr-xr-x" : e.item.draft ? "-rw-------" : "-rw-r--r--";
   const date = e.item?.date ? formatDate(e.item.date, "medium") : "-";
   const extra = e.item ? `  ${e.item.title}${e.item.tags.map((t) => ` #${t}`).join("")}` : "";
-  return `${mode}  ${PROFILE.user}  ${date.padStart(11)}  ${label(e)}${extra}`;
+  const size = e.item?.size ?? 0;
+  return `${mode}  ${PROFILE.user}  ${(e.item ? (readable ? human(size) : String(size)) : "-").padStart(7)}  ${date.padStart(11)}  ${label(e)}${extra}`;
 };
 /** tags/ dan projects/ hanya cermin, jadi dilewati saat menelusuri. */
 const virtual = (e: Entry) => e.path === "tags" || e.path === "projects";
@@ -28,6 +30,7 @@ async function ls(io: Io): Promise<Result> {
   const arrange = (entries: Entry[]) => {
     const sorted = [...entries];
     if (has("-t")) sorted.sort((a, b) => (b.item?.date ?? "").localeCompare(a.item?.date ?? ""));
+    if (has("-S")) sorted.sort((a, b) => (b.item?.size ?? 0) - (a.item?.size ?? 0));
     return has("-r") ? sorted.reverse() : sorted;
   };
   const open = (path: string, title: string) => {
@@ -43,7 +46,7 @@ async function ls(io: Io): Promise<Result> {
     else errors.push(`ls: ${target}: tidak ada berkas atau folder itu`);
   }
   const titled = groups.length > 1;
-  const out = groups.map((g) => [...(titled && g.title ? [`${g.title}:`] : []), ...g.entries.map(has("-l") ? long : label)].join("\n")).join("\n");
+  const out = groups.map((g) => [...(titled && g.title ? [`${g.title}:`] : []), ...g.entries.map((e) => (has("-l") ? long(e, has("-h")) : label(e)))].join("\n")).join("\n");
   const plain = has("-l") || has("-1");
   return {
     err: errors.join("\n") || undefined,
@@ -64,7 +67,8 @@ function tree(io: Io): Result {
     entries.forEach((e, i) => {
       const last = i === entries.length - 1;
       const full = `${shown}/${label(e)}`;
-      out.push(`${prefix}${last ? "└── " : "├── "}${io.flags.has("-f") ? full : label(e)}`);
+      const title = io.flags.has("-t") && e.item ? `  # ${e.item.title}` : "";
+      out.push(`${prefix}${last ? "└── " : "├── "}${io.flags.has("-f") ? full : label(e)}${title}`);
       if (!e.item && level < depth) walk(e.path, full.replace(/\/$/, ""), prefix + (last ? "    " : "│   "), level + 1);
     });
   };
@@ -79,24 +83,34 @@ function find(io: Io): Result {
   let name: RegExp | null = null;
   let type = "";
   let max = Infinity;
+  let tag = "";
+  let age = "";
   for (let i = 0; i < io.args.length; i++) {
     const a = io.args[i] ?? "";
     if (a === "-name" || a === "-iname") name = pattern(io.args[++i] ?? "", a === "-iname");
     else if (a === "-type") type = io.args[++i] ?? "";
     else if (a === "-maxdepth") max = Number(io.args[++i]);
+    else if (a === "-tag") tag = io.args[++i] ?? "";
+    else if (a === "-mtime") age = io.args[++i] ?? "";
     else if (a.startsWith("-")) return { err: `find: predikat tidak dikenal '${a}' (lihat: man find)` };
     else if (i === 0 && vfs.isDir(at(io, a))) start = a;
     else name = pattern(`*${a}*`, true);
   }
   if (Number.isNaN(max)) return { err: "find: -maxdepth butuh angka" };
   if (type && type !== "f" && type !== "d") return { err: "find: -type harus f atau d" };
+  if (age && !/^[+-]\d+$/.test(age)) return { err: "find: -mtime harus -N (N hari terakhir) atau +N (lebih lama dari N hari)" };
+  const recent = (date: string | null | undefined) => {
+    if (!date) return false;
+    const days = (Date.now() - new Date(date).getTime()) / 86_400_000;
+    return age.startsWith("-") ? days < -Number(age) : days > Number(age);
+  };
   const out: string[] = [];
   const visit = (path: string, shown: string, level: number) => {
     if (level > max) return;
     for (const e of vfs.list(path)) {
       if (virtual(e)) continue;
       const here = `${shown}/${e.name}`;
-      if ((!name || name.test(e.name)) && (!type || (type === "d") === !e.item)) out.push(here);
+      if ((!name || name.test(e.name)) && (!type || (type === "d") === !e.item) && (!tag || e.item?.tags.includes(tag)) && (!age || recent(e.item?.date))) out.push(here);
       if (!e.item) visit(e.path, here, level + 1);
     }
   };
@@ -107,9 +121,11 @@ function find(io: Io): Result {
 async function glow(io: Io): Promise<Result> {
   const width = count(io, "-w", 80);
   if (!width) return { err: "glow: lebar tidak valid" };
-  if (!io.args.length || io.flags.has("-n") || io.flags.has("-p") || io.piped) {
+  const part = io.flags.has("-t") ? "toc" : io.flags.has("-c") ? "code" : io.flags.has("-l") ? "links" : null;
+  if (!io.args.length || part || io.flags.has("-n") || io.flags.has("-p") || io.piped) {
     const { texts, err } = await input(io, "glow", io.args, !io.piped);
-    const all = texts.map((t) => t.text).join("\n");
+    const whole = texts.map((t) => t.text).join("\n");
+    const all = part ? extract(whole, part) : whole;
     const out = io.flags.has("-n") ? numbered(all) : all;
     if (io.flags.has("-p") && !io.piped) {
       if (texts.length) io.ctx.page(out);
@@ -175,7 +191,8 @@ async function grep(io: Io): Promise<Result> {
     const found = all.map((_, i) => i).filter((i) => ((all[i] ?? "").search(re) >= 0) !== has("-v")).slice(0, max);
     total += found.length;
     const prefix = (n: number, sep: string) => `${prefixed ? shown + sep : ""}${has("-n") ? n + 1 + sep : ""}`;
-    if (has("-l")) { if (found.length) out.push(shown); }
+    if (has("-L")) { if (!found.length) out.push(shown); }
+    else if (has("-l")) { if (found.length) out.push(shown); }
     else if (has("-c")) out.push(`${prefixed ? `${shown}:` : ""}${found.length}`);
     else if (has("-o")) {
       if (!has("-v")) for (const i of found) for (const m of (all[i] ?? "").match(re) ?? []) out.push(prefix(i, ":") + m);
@@ -199,12 +216,12 @@ async function grep(io: Io): Promise<Result> {
 
 export const FS: Command[] = [
   {
-    name: "ls", usage: "ls [-laA1trRd] [folder...]", desc: "daftar isi folder", complete: "path", run: ls,
+    name: "ls", usage: "ls [-laA1trSRdh] [folder...]", desc: "daftar isi folder", complete: "path", run: ls,
     options: [
       ["-l", "format panjang: izin, pemilik, tanggal, judul, tag"], ["-a", "tampilkan juga . dan .."], ["-A", "semua tanpa . dan .."],
-      ["-1", "satu nama per baris"], ["-t", "urutkan dari yang terbaru"], ["-r", "balik urutan"], ["-R", "masuk ke semua subfolder"], ["-d", "tampilkan foldernya, bukan isinya"],
+      ["-1", "satu nama per baris"], ["-t", "urutkan dari yang terbaru"], ["-r", "balik urutan"], ["-S", "urutkan dari yang terbesar"], ["-h", "ukuran mudah dibaca (dengan -l)"], ["-R", "masuk ke semua subfolder"], ["-d", "tampilkan foldernya, bukan isinya"],
     ],
-    examples: ["ls -lt", "ls -R", "ll tags/nextjs"],
+    examples: ["ls -lhS", "ls -lt", "ls -R", "ll tags/nextjs"],
   },
   {
     name: "cd", usage: "cd [folder|-]", desc: "pindah directory", complete: "dir",
@@ -242,24 +259,25 @@ export const FS: Command[] = [
   },
   { name: "pwd", usage: "pwd", desc: "posisi sekarang", run: (io) => ({ out: `${io.ctx.admin() ? "/root" : "/home/guest"}${io.ctx.cwd() ? `/${io.ctx.cwd()}` : ""}` }) },
   {
-    name: "tree", usage: "tree [-df] [-L kedalaman] [folder]", desc: "tampilan pohon", complete: "dir", run: tree,
-    options: [["-d", "hanya folder"], ["-f", "tampilkan path lengkap"], ["-L", "batasi kedalaman", "angka"]],
-    examples: ["tree -L 1", "tree -d"],
+    name: "tree", usage: "tree [-dft] [-L kedalaman] [folder]", desc: "tampilan pohon", complete: "dir", run: tree,
+    options: [["-d", "hanya folder"], ["-f", "tampilkan path lengkap"], ["-t", "tampilkan judul di samping berkas"], ["-L", "batasi kedalaman", "angka"]],
+    examples: ["tree -t", "tree -L 1", "tree -d"],
   },
   {
     name: "find", usage: "find [folder] [opsi] [kata]", desc: "cari nama berkas", complete: "path", raw: true, run: find,
-    flags: ["-name", "-iname", "-type", "-maxdepth"],
+    flags: ["-name", "-iname", "-type", "-maxdepth", "-tag", "-mtime"],
     options: [
       ["-name", "nama cocok dengan pola (* dan ?)", "pola"], ["-iname", "seperti -name, abaikan huruf besar/kecil", "pola"],
       ["-type", "f untuk berkas, d untuk folder", "f|d"], ["-maxdepth", "batasi kedalaman", "angka"],
+      ["-tag", "punya tag ini", "tag"], ["-mtime", "-7: dibuat 7 hari terakhir; +30: lebih lama", "hari"],
     ],
-    examples: ["find -name '*.md'", "find -type d -maxdepth 1"],
+    examples: ["find -name '*.md'", "find -type d -maxdepth 1", "find -tag nextjs -mtime -30"],
   },
   {
-    name: "glow", usage: "glow [-np] [-w lebar] <berkas...>", desc: "baca artikel", complete: "path", run: glow,
+    name: "glow", usage: "glow [-nptcl] [-w lebar] <berkas...>", desc: "baca artikel", complete: "path", run: glow,
     long: "Tampilkan artikel atau proyek dengan Markdown yang dirapikan. Di dalam pipe keluarannya teks mentah.",
-    options: [["-n", "teks mentah dengan nomor baris"], ["-p", "buka di pager (teks mentah)"], ["-w", "lebar tampilan dalam karakter", "lebar"]],
-    examples: ["glow hello-tty.md", "glow -w 60 hello-tty.md"],
+    options: [["-n", "teks mentah dengan nomor baris"], ["-p", "buka di pager (teks mentah)"], ["-t", "daftar isi (judul-judul saja)"], ["-c", "isi blok kode saja"], ["-l", "daftar tautan saja"], ["-w", "lebar tampilan dalam karakter", "lebar"]],
+    examples: ["glow -t hello-tty.md", "glow -c hello-tty.md", "glow hello-tty.md", "glow -w 60 hello-tty.md"],
   },
   {
     name: "less", usage: "less [-NS] [berkas]", desc: "baca per layar", complete: "path",
@@ -275,11 +293,11 @@ export const FS: Command[] = [
     },
   },
   {
-    name: "grep", usage: "grep [-ivnclwxoEFrqhH] [-m n] [-ABC n] <pola> [berkas...]", desc: "cari teks", complete: (args) => (args.length ? "path" : null), run: grep,
+    name: "grep", usage: "grep [-ivnclLwxoEFrqhH] [-m n] [-ABC n] <pola> [berkas...]", desc: "cari teks", complete: (args) => (args.length ? "path" : null), run: grep,
     long: "Saring baris dari berkas atau pipe. Tanpa berkas, pipe, dan flag: cari di seluruh blog.",
     options: [
       ["-i", "abaikan huruf besar/kecil"], ["-v", "balik: baris yang tidak cocok"], ["-n", "nomor baris"], ["-c", "hitung baris yang cocok"],
-      ["-l", "hanya nama berkas yang cocok"], ["-w", "kata utuh"], ["-x", "baris utuh"], ["-o", "hanya bagian yang cocok"],
+      ["-l", "hanya nama berkas yang cocok"], ["-L", "hanya nama berkas yang tidak cocok"], ["-w", "kata utuh"], ["-x", "baris utuh"], ["-o", "hanya bagian yang cocok"],
       ["-E", "pola regex (sudah bawaan)"], ["-F", "pola teks biasa, bukan regex"], ["-r", "semua berkas dalam folder"], ["-q", "diam, hanya status keluar"],
       ["-h", "tanpa nama berkas"], ["-H", "selalu dengan nama berkas"], ["-m", "berhenti setelah n baris per berkas", "n"],
       ["-A", "n baris sesudahnya", "n"], ["-B", "n baris sebelumnya", "n"], ["-C", "n baris di sekitarnya", "n"],

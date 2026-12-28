@@ -19,3 +19,25 @@ export async function input(io: Io, cmd: string, files: string[], counted = fals
   }
   return { texts, err: errors.join("\n") || undefined };
 }
+
+export async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
+/** Judul (#), blok kode, atau tautan dari Markdown. Isi blok kode tidak dianggap judul/tautan. */
+export function extract(markdown: string, what: "toc" | "code" | "links"): string {
+  const code: string[] = [];
+  const prose: string[] = [];
+  let fence = "";
+  for (const line of markdown.split("\n")) {
+    const mark = /^\s*(```+|~~~+)/.exec(line)?.[1] ?? "";
+    if (!fence && mark) { fence = mark; if (code.length) code.push(""); }
+    else if (fence && mark.startsWith(fence)) fence = "";
+    else (fence ? code : prose).push(line);
+  }
+  if (what === "code") return code.join("\n");
+  if (what === "toc") {
+    return prose.flatMap((l) => { const m = /^(#{1,6})\s+(.+)$/.exec(l); return m ? [`${"  ".repeat((m[1] ?? "").length - 1)}${m[2]}`] : []; }).join("\n");
+  }
+  return [...new Set(prose.join("\n").match(/https?:\/\/[^\s<>()"'`\]]+[^\s<>()"'`\].,;:!?]/g) ?? [])].join("\n");
+}

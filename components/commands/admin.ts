@@ -51,8 +51,8 @@ async function signOut(io: Io): Promise<Result> {
 function publisher(name: "publish" | "unpublish", desc: string): Command {
   const draft = name === "unpublish";
   return {
-    name, desc, usage: `${name} [-av] [artikel.md...]`, admin: true, complete: "path",
-    options: [["-a", draft ? "semua artikel yang sudah terbit" : "semua draf"], VERBOSE], examples: [`${name} catatan.md`, `${name} -a -v`],
+    name, desc, usage: `${name} [-anv] [artikel.md...]`, admin: true, complete: "path",
+    options: [["-a", draft ? "semua artikel yang sudah terbit" : "semua draf"], ["-n", "simulasi: tampilkan saja, tidak diubah"], VERBOSE], examples: [`${name} catatan.md`, `${name} -a -v`],
     run: (io) => {
       const all: string[] = [];
       const collect = (dir: string) => {
@@ -64,7 +64,8 @@ function publisher(name: "publish" | "unpublish", desc: string): Command {
       };
       if (io.flags.has("-a")) collect("");
       const names = io.flags.has("-a") ? all : io.args;
-      if (!names.length) return io.flags.has("-a") ? { out: "tidak ada yang perlu diubah" } : usage(`${name} [-av] [artikel.md...]`);
+      if (!names.length) return io.flags.has("-a") ? { out: "tidak ada yang perlu diubah" } : usage(`${name} [-anv] [artikel.md...]`);
+      if (io.flags.has("-n")) return { out: names.map((n) => `akan di-${name}: ${n.replace(/^~\//, "")}`).join("\n") };
       return each(io, name, names, (path) => setDraft(path, draft), verbose(io, name));
     },
   };
@@ -169,13 +170,17 @@ export const ADMIN: Command[] = [
   publisher("publish", "terbitkan artikel"),
   publisher("unpublish", "jadikan draf"),
   {
-    name: "inbox", usage: "inbox [-n jumlah]", desc: "baca pesan masuk", admin: true,
-    options: [["-n", "hanya n pesan terbaru", "jumlah"]], examples: ["inbox -n 3"],
+    name: "inbox", usage: "inbox [-r] [-g kata] [-n jumlah]", desc: "baca pesan masuk", admin: true,
+    options: [["-n", "hanya n pesan terbaru", "jumlah"], ["-g", "hanya pesan yang memuat kata ini", "kata"], ["-r", "urutkan dari yang terlama"]], examples: ["inbox -n 3", "inbox -g kerja"],
     run: async (io) => {
       const limit = count(io, "-n", 50);
       if (limit === null) return { err: "inbox: jumlah tidak valid" };
       const m = await inbox();
-      return m === null ? { err: "akses ditolak, login dulu" } : { out: m.slice(0, limit).join("\n\n") || "kotak masuk kosong" };
+      if (m === null) return { err: "akses ditolak, login dulu" };
+      const word = io.values.get("-g")?.toLowerCase();
+      const found = m.filter((x) => !word || x.toLowerCase().includes(word)).slice(0, limit);
+      if (io.flags.has("-r")) found.reverse();
+      return { out: found.join("\n\n") || (word ? "tidak ada pesan yang cocok" : "kotak masuk kosong") };
     },
   },
 ];

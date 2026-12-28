@@ -1,4 +1,5 @@
 import { count } from "@/lib/shell/flags";
+import { readingTime } from "@/lib/profile";
 import { input, lines } from "./util";
 import type { Command, Io } from "./types";
 
@@ -38,9 +39,9 @@ export const TEXT: Command[] = [
   slicer("head", "baris awal"),
   slicer("tail", "baris akhir"),
   {
-    name: "wc", usage: "wc [-lwcmL] [berkas...]", desc: "hitung baris, kata, karakter", complete: "path",
+    name: "wc", usage: "wc [-lwcmLt] [berkas...]", desc: "hitung baris, kata, karakter", complete: "path",
     long: "Tanpa flag menampilkan baris, kata, dan byte.",
-    options: [["-l", "jumlah baris"], ["-w", "jumlah kata"], ["-c", "jumlah byte"], ["-m", "jumlah karakter"], ["-L", "panjang baris terpanjang"]],
+    options: [["-l", "jumlah baris"], ["-w", "jumlah kata"], ["-c", "jumlah byte"], ["-m", "jumlah karakter"], ["-L", "panjang baris terpanjang"], ["-t", "perkiraan waktu baca (menit)"]],
     examples: ["wc -w hello-tty.md", "ls -1 | wc -l"],
     run: async (io) => {
       const { texts, err } = await input(io, "wc", io.args);
@@ -48,7 +49,7 @@ export const TEXT: Command[] = [
       const out = texts.map(({ name, text }) => {
         const all: [string, number][] = [
           ["-l", lines(text).length], ["-w", text.split(/\s+/).filter(Boolean).length], ["-m", [...text].length], ["-c", bytes(text)],
-          ["-L", Math.max(0, ...lines(text).map((l) => [...l].length))],
+          ["-L", Math.max(0, ...lines(text).map((l) => [...l].length))], ["-t", readingTime(text)],
         ];
         const nums = all.filter(([f]) => wanted.has(f)).map(([, v]) => (wanted.size === 1 ? String(v) : String(v).padStart(7))).join("");
         return name === "-" ? nums : `${nums} ${name}`;
