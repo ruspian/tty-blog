@@ -4,6 +4,7 @@ import { complete, type Spec } from "../lib/shell/complete";
 import { expandAliases, expandHistory, parse, raw, tokenize } from "../lib/shell/parse";
 import { runLine, type Host } from "../lib/shell/run";
 import { createVfs, glob, type Item } from "../lib/shell/vfs";
+import { count, parseFlags, type Option } from "../lib/shell/flags";
 import { allDirs, autocd, highlight, jump, matching, suggestion } from "../lib/shell/zsh";
 
 const item = (slug: string, tags: string[] = []): Item => ({ kind: slug.endsWith(".md") ? "post" : "project", slug, title: slug, tags, draft: false, date: null });
@@ -94,4 +95,16 @@ test("autocd, z, dan menu Tab", () => {
   assert.equal(jump(["zzz"], allDirs(vfs), {}), null);
   const menu = tab("cat hello-");
   assert.equal(menu.choose?.(1).line, "cat hello-tty.md ");
+});
+test("flag gabungan, bernilai, dan tidak dikenal", () => {
+  const options: Option[] = [["-l", ""], ["-a", ""], ["-n", "", "jumlah"]];
+  const parse = (...a: string[]) => parseFlags(a, options, true);
+  const r = parse("-la", "-n5", "x", "--", "-l");
+  assert.ok(!("error" in r));
+  assert.deepEqual([[...r.flags], r.values.get("-n"), r.args], [["-l", "-a", "-n"], "5", ["x", "-l"]]);
+  const short = parse("-3");
+  assert.ok(!("error" in short));
+  assert.equal(count(short, "-n", 10), 3);
+  assert.ok("error" in parse("-z"));
+  assert.ok("error" in parse("-n"));
 });

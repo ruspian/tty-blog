@@ -5,6 +5,7 @@ import { writeFile } from "@/app/files";
 import { listFolders } from "@/app/fs";
 import { complete, type Completion } from "@/lib/shell/complete";
 import { expandHistory } from "@/lib/shell/parse";
+import { parseFlags } from "@/lib/shell/flags";
 import { runLine, type Host } from "@/lib/shell/run";
 import { allDirs, autocd, jump } from "@/lib/shell/zsh";
 import { createVfs, type Item } from "@/lib/shell/vfs";
@@ -12,6 +13,7 @@ import { PROFILE } from "@/lib/profile";
 import { suggest } from "@/lib/shell/suggest";
 import Boot from "./Boot";
 import { COMMANDS } from "./commands";
+import { synopsis } from "./commands/manual";
 import type { Ctx, Result } from "./commands/types";
 import { Doc } from "./Output";
 import { applyTheme } from "./theme";
@@ -27,8 +29,8 @@ export function useShell(initial: Initial) {
   const [log, setLog] = useState<Line[]>([{ id: 0, node: <Boot /> }]);
   const [question, setQuestion] = useState<Question | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pager, setPager] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ slug: string; text: string } | null>(null);
+  const [pager, setPager] = useState<{ text: string; numbers?: boolean; chop?: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ slug: string; text: string; readOnly: boolean } | null>(null);
   const [crt, setCrt] = useState(false);
   const [sound, setSound] = useState(false);
   const [admin, setAdmin] = useState(initial.admin);
@@ -69,9 +71,11 @@ export function useShell(initial: Initial) {
       const near = suggest(name, [...COMMANDS.keys()]);
       return { err: `${name}: perintah tidak ditemukan. ${near ? `maksud kamu "${near}"?` : "coba help"}`, code: 127 };
     }
-    if (args.includes("--help")) return { out: `cara pakai: ${command.usage}\n${command.desc}` };
+    if (args.includes("--help")) return { out: synopsis(command) };
+    const parsed = command.raw ? { flags: new Set<string>(), values: new Map<string, string>(), args } : parseFlags(args, command.options ?? [], command.numeric);
+    if ("error" in parsed) return { err: `${name}: ${parsed.error}\nCoba 'man ${name}' untuk daftar flag.`, code: 2 };
     try {
-      return await command.run({ args, stdin, piped, ctx });
+      return await command.run({ ...parsed, stdin, piped, ctx });
     } catch {
       return { err: `${name}: server atau database tidak bisa dihubungi` };
     }
@@ -89,6 +93,8 @@ export function useShell(initial: Initial) {
       if (path) { visits.current[path] = (visits.current[path] ?? 0) + 1; store("visits", JSON.stringify(visits.current)); }
     },
     jump: (query) => jump(query, allDirs(fs.current.vfs), visits.current),
+    visits: () => visits.current,
+    forgetVisit: (path) => { delete visits.current[path]; store("visits", JSON.stringify(visits.current)); },
     promptTheme: (name) => {
       if (!isPromptTheme(name)) return false;
       setTheme(name);
@@ -100,10 +106,16 @@ export function useShell(initial: Initial) {
     ask: (prompt, secret = false) => new Promise((resolve) => { answer.current = resolve; setQuestion({ prompt, secret }); }),
     print,
     clear: () => setLog([]),
-    edit: (slug, text) => setEditing({ slug, text }),
-    page: setPager,
+    edit: (slug, text, readOnly = false) => setEditing({ slug, text, readOnly }),
+    page: (text, view) => setPager({ text, ...view }),
     history: () => history.current,
     clearHistory: () => { history.current = []; store("history", "[]"); },
+    deleteHistory: (n) => {
+      if (n < 1 || n > history.current.length) return false;
+      history.current = history.current.filter((_, i) => i !== n - 1);
+      store("history", JSON.stringify(history.current));
+      return true;
+    },
     aliases: aliases.current,
     commands: () => COMMANDS,
     setPref: (name, on) => { (name === "crt" ? setCrt : setSound)(on); store(name, on ? "on" : "off"); },

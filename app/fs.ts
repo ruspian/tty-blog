@@ -46,7 +46,8 @@ export async function mkdir(path: string, parents = false): Promise<Result> {
   return { ok: true };
 }
 
-async function moveDir(from: string, to: string): Promise<Result> {
+/** Pindah atau salin folder beserta isinya. Salinan artikel menjadi draf. */
+async function moveDir(from: string, to: string, copy: boolean): Promise<Result> {
   const dest = (await isDir(to)) ? [to, base(from)].filter(Boolean).join("/") : to;
   if (!valid(dest) || dest === from || dest.startsWith(`${from}/`)) return no("mv: tujuan tidak valid");
   if (!(await isDir(parent(dest))) || (await isDir(dest)) || (await taken(dest))) return no("mv: tujuan sudah ada atau folder induknya tidak ada");
@@ -54,6 +55,18 @@ async function moveDir(from: string, to: string): Promise<Result> {
   const rename = (s: string) => dest + s.slice(from.length);
   const all = [...inside.posts.map((x) => x.slug), ...inside.projects.map((x) => x.slug), ...inside.folders.map((x) => x.path)];
   if (all.some((s) => rename(s).length > 80)) return no("mv: path hasil terlalu panjang");
+  if (copy) {
+    const tags = (list: { id: string }[]) => ({ connect: list.map((t) => ({ id: t.id })) });
+    const posts = await db.post.findMany({ where: { slug: { in: inside.posts.map((x) => x.slug) } }, include: { tags: true } });
+    const projects = await db.project.findMany({ where: { slug: { in: inside.projects.map((x) => x.slug) } }, include: { tags: true } });
+    await db.$transaction([
+      db.folder.create({ data: { path: dest } }),
+      ...inside.folders.map((x) => db.folder.create({ data: { path: rename(x.path) } })),
+      ...posts.map((p) => db.post.create({ data: { slug: rename(p.slug), title: p.title, content: p.content, draft: true, tags: tags(p.tags) } })),
+      ...projects.map((p) => db.project.create({ data: { slug: rename(p.slug), name: p.name, description: p.description, url: p.url, tags: tags(p.tags) } })),
+    ]);
+    return { ok: true };
+  }
   await db.$transaction([
     ...inside.posts.map((x) => db.post.update({ where: { slug: x.slug }, data: { slug: rename(x.slug) } })),
     ...inside.projects.map((x) => db.project.update({ where: { slug: x.slug }, data: { slug: rename(x.slug) } })),
@@ -65,7 +78,7 @@ async function moveDir(from: string, to: string): Promise<Result> {
 
 export async function transfer(from: string, to: string, copy: boolean): Promise<Result> {
   if (!(await isAdmin())) return no("akses ditolak");
-  if (from && (await isDir(from))) return copy ? no("cp: menyalin folder belum didukung") : moveDir(from, to);
+  if (from && (await isDir(from))) return moveDir(from, to, copy);
   const dest = (await isDir(to)) ? [to, base(from)].filter(Boolean).join("/") : to;
   if (!valid(dest) || dest.endsWith(".md") !== from.endsWith(".md")) return no("tujuan tidak valid (artikel harus tetap .md)");
   if (!(await isDir(parent(dest)))) return no("folder tujuan tidak ada");

@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { saveFile } from "@/app/files";
 
-type Props = { slug: string; initial: string; onClose: (saved: boolean) => void };
+type Props = { slug: string; readOnly?: boolean; initial: string; onClose: (saved: boolean) => void };
 
-export default function Nano({ slug, initial, onClose }: Props) {
+export default function Nano({ slug, initial, readOnly = false, onClose }: Props) {
   const [text, setText] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [status, setStatus] = useState("");
@@ -29,6 +29,7 @@ export default function Nano({ slug, initial, onClose }: Props) {
     if (cursor !== undefined) requestAnimationFrame(() => area.current?.setSelectionRange(cursor, cursor));
   };
   const write = async () => {
+    if (readOnly) return setStatus("Mode hanya baca");
     setStatus("Menyimpan...");
     try {
       const res = await saveFile(slug, text);
@@ -52,14 +53,14 @@ export default function Nano({ slug, initial, onClose }: Props) {
     if (k === "o" || k === "s") { e.preventDefault(); void write(); }
     // Ada teks terpilih (atau Cmd+X): biarkan browser melakukan cut.
     else if (k === "x" && e.ctrlKey && from === to) { e.preventDefault(); exit(); }
-    else if (k === "k" && e.ctrlKey) {
+    else if (k === "k" && e.ctrlKey && !readOnly) {
       e.preventDefault();
       const start = text.lastIndexOf("\n", from - 1) + 1;
       const newline = text.indexOf("\n", from);
       const end = newline < 0 ? text.length : newline + 1;
       clipboard.current = text.slice(start, end);
       update(text.slice(0, start) + text.slice(end), start);
-    } else if (k === "u" && e.ctrlKey) {
+    } else if (k === "u" && e.ctrlKey && !readOnly) {
       e.preventDefault();
       update(text.slice(0, from) + clipboard.current + text.slice(to), from + clipboard.current.length);
     }
@@ -67,8 +68,8 @@ export default function Nano({ slug, initial, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-bg">
-      <div className="bg-fg px-4 text-bg">GNU nano (tty) : {slug}{dirty ? " *" : ""}</div>
-      <textarea ref={area} autoFocus spellCheck={false} aria-label={slug} value={text}
+      <div className="bg-fg px-4 text-bg">GNU nano (tty) : {slug}{dirty ? " *" : ""}{readOnly ? " [hanya baca]" : ""}</div>
+      <textarea ref={area} autoFocus spellCheck={false} aria-label={slug} value={text} readOnly={readOnly}
         onChange={(e) => update(e.target.value)} onKeyDown={onKey}
         className="flex-1 resize-none bg-transparent p-4 outline-none" />
       <p className="px-4 text-yellow" role="status">{status}</p>

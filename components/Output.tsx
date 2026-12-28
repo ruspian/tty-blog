@@ -34,14 +34,22 @@ export function Listing({ entries }: { entries: Entry[] }) {
   );
 }
 
-export function Help({ commands }: { commands: { usage: string; desc: string }[] }) {
+type Group = { title: string; commands: { name: string; desc: string }[] };
+
+export function Help({ groups }: { groups: Group[] }) {
   return (
-    <div className="man">{commands.map((c, n) => (
-      <p key={c.usage} style={{ "--i": n / 3 } as CSSProperties} className="grid sm:grid-cols-[36ch_1fr]">
-        <b className="text-purple">{c.usage}</b><span>{c.desc}</span>
-      </p>))}
-      <p className="text-dim">Tab melengkapi; tekan lagi untuk memilih di menu. → menerima saran. ↑/↓ riwayat sesuai awalan, Ctrl+R cari, Ctrl+C batal, Ctrl+D keluar.</p>
-      <p className="text-dim">Sambung perintah dengan | ; &amp;&amp; || dan simpan hasil dengan &gt; atau &gt;&gt; (admin). Pola * dan ? juga jalan. Ketik .. atau nama folder untuk langsung pindah.</p>
+    <div className="man">
+      {groups.map((g, n) => (
+        <section key={g.title} style={{ "--i": n * 2 } as CSSProperties} className="mb-2">
+          <h2 className="font-bold text-orange">{g.title}</h2>
+          <ul className="grid gap-x-6 pl-2 md:grid-cols-2">{g.commands.map((c) => (
+            <li key={c.name} className="grid grid-cols-[12ch_1fr]"><b className="text-green">{c.name}</b><span>{c.desc}</span></li>
+          ))}</ul>
+        </section>
+      ))}
+      <p className="text-dim">Flag dan contoh tiap perintah: <b className="text-purple">man &lt;perintah&gt;</b> (q untuk keluar).</p>
+      <p className="text-dim">Tab melengkapi · → terima saran · ↑/↓ riwayat · Ctrl+R cari · Ctrl+C batal · Ctrl+D keluar</p>
+      <p className="text-dim">Sambung dengan | ; &amp;&amp; || · simpan dengan &gt; &gt;&gt; (admin) · pola * ? · .. atau nama folder untuk pindah</p>
     </div>
   );
 }

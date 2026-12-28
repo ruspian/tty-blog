@@ -16,4 +16,5 @@ Nama `projects` dan `tags` dipakai folder virtual.
 `→` menerima saran dari riwayat, `↑` mencari sesuai awalan, `z kata` melompat ke folder, `..` naik, `zsh-theme robbyrussell|bash|minimal` mengganti prompt.
 
 ## Tab
+`help` menampilkan daftar perintah; `man <perintah>` menampilkan semua flag dan contohnya.
 Ketik beberapa huruf lalu Tab: perintah, opsi, berkas, folder, tema. Kalau ada beberapa pilihan, muncul menu; Tab / Shift+Tab memutar, Enter memilih, Esc batal.
