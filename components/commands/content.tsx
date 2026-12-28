@@ -158,7 +158,7 @@ export const CONTENT: Command[] = [
     run: (io) => {
       const vfs = io.ctx.vfs();
       const count = (dir: string): [number, number] => vfs.list(dir).reduce<[number, number]>(([p, q], e) => {
-        if (e.item) return e.item.kind === "post" ? [p + 1, q] : [p, q + 1];
+        if (e.item) return e.item.kind === "post" ? [p + 1, q] : e.item.kind === "project" ? [p, q + 1] : [p, q];
         if (e.path === "tags" || e.path === "projects") return [p, q];
         const [a, b] = count(e.path);
         return [p + a, q + b];

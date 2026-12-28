@@ -21,3 +21,6 @@ Set `DATABASE_URL`, `ADMIN_PASSWORD`, dan `SITE_URL`, lalu `npm ci && npm run db
 
 ## Tes
 `npm test` menguji parser perintah dan Tab.
+
+## Teka-teki
+Isi `GAME_SECRET` di `.env` (`openssl rand -hex 32`). Mengganti kunci ini mengganti semua kode dan mereset progres pemain.

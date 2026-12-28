@@ -14,7 +14,7 @@ export function Doc({ doc }: { doc: Document }) {
   return (
     <div>
       {doc.meta && <p className="text-dim">{doc.meta}</p>}
-      <Markdown source={doc.body} />
+      {doc.raw ? <pre className="whitespace-pre-wrap">{doc.body}</pre> : <Markdown source={doc.body} />}
       {doc.post && doc.public && (
         <p className="text-dim">tautan: <Link href={`/p/${doc.slug}`} className="text-cyan underline">/p/{doc.slug}</Link> · komentar: comments {doc.slug}</p>
       )}
@@ -22,9 +22,9 @@ export function Doc({ doc }: { doc: Document }) {
   );
 }
 
-const style = (e: Entry) => (!e.item ? "text-purple font-bold" : e.item.kind === "post" ? "text-yellow" : "text-cyan");
+const style = (e: Entry) => (!e.item ? "text-purple font-bold" : e.item.kind === "post" ? "text-yellow" : e.item.kind === "file" ? "text-fg" : "text-cyan");
 
-const icon = (e: Entry) => (!e.item ? "📁" : e.item.kind === "post" ? "📝" : "📦");
+const icon = (e: Entry) => (!e.item ? "📁" : e.item.kind === "post" ? "📝" : e.item.kind === "file" ? "📄" : "📦");
 
 export function Listing({ entries }: { entries: Entry[] }) {
   return (

@@ -34,7 +34,7 @@ async function ls(io: Io): Promise<Result> {
     return has("-r") ? sorted.reverse() : sorted;
   };
   const open = (path: string, title: string) => {
-    const entries = arrange(vfs.list(path));
+    const entries = arrange(vfs.list(path).filter((e) => has("-a") || has("-A") || !e.name.startsWith(".")));
     groups.push({ title, entries: [...dots(), ...entries] });
     if (has("-R")) for (const e of entries) if (!e.item && !virtual(e)) open(e.path, `${title.replace(/\/$/, "")}/${e.name}`);
   };
@@ -63,7 +63,7 @@ function tree(io: Io): Result {
   if (!io.ctx.vfs().isDir(root)) return { err: `tree: ${target}: bukan folder` };
   const out = [target];
   const walk = (path: string, shown: string, prefix: string, level: number) => {
-    const entries = io.ctx.vfs().list(path).filter((e) => !virtual(e) && (!io.flags.has("-d") || !e.item));
+    const entries = io.ctx.vfs().list(path).filter((e) => !virtual(e) && (!io.flags.has("-d") || !e.item) && (io.flags.has("-a") || !e.name.startsWith(".")));
     entries.forEach((e, i) => {
       const last = i === entries.length - 1;
       const full = `${shown}/${label(e)}`;
@@ -218,7 +218,7 @@ export const FS: Command[] = [
   {
     name: "ls", usage: "ls [-laA1trSRdh] [folder...]", desc: "daftar isi folder", complete: "path", run: ls,
     options: [
-      ["-l", "format panjang: izin, pemilik, tanggal, judul, tag"], ["-a", "tampilkan juga . dan .."], ["-A", "semua tanpa . dan .."],
+      ["-l", "format panjang: izin, pemilik, tanggal, judul, tag"], ["-a", "semua, termasuk berkas tersembunyi, . dan .."], ["-A", "termasuk yang tersembunyi, tanpa . dan .."],
       ["-1", "satu nama per baris"], ["-t", "urutkan dari yang terbaru"], ["-r", "balik urutan"], ["-S", "urutkan dari yang terbesar"], ["-h", "ukuran mudah dibaca (dengan -l)"], ["-R", "masuk ke semua subfolder"], ["-d", "tampilkan foldernya, bukan isinya"],
     ],
     examples: ["ls -lhS", "ls -lt", "ls -R", "ll tags/nextjs"],
@@ -259,8 +259,8 @@ export const FS: Command[] = [
   },
   { name: "pwd", usage: "pwd", desc: "posisi sekarang", run: (io) => ({ out: `${io.ctx.admin() ? "/root" : "/home/guest"}${io.ctx.cwd() ? `/${io.ctx.cwd()}` : ""}` }) },
   {
-    name: "tree", usage: "tree [-dft] [-L kedalaman] [folder]", desc: "tampilan pohon", complete: "dir", run: tree,
-    options: [["-d", "hanya folder"], ["-f", "tampilkan path lengkap"], ["-t", "tampilkan judul di samping berkas"], ["-L", "batasi kedalaman", "angka"]],
+    name: "tree", usage: "tree [-adft] [-L kedalaman] [folder]", desc: "tampilan pohon", complete: "dir", run: tree,
+    options: [["-a", "termasuk berkas tersembunyi"], ["-d", "hanya folder"], ["-f", "tampilkan path lengkap"], ["-t", "tampilkan judul di samping berkas"], ["-L", "batasi kedalaman", "angka"]],
     examples: ["tree -t", "tree -L 1", "tree -d"],
   },
   {

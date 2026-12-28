@@ -31,6 +31,24 @@ export default function Terminal({ initial }: { initial: Initial }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [value]);
 
+  // Di iOS keyboard menutupi halaman tanpa mengubah tingginya, jadi ukur area yang terlihat.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return undefined;
+    const fit = () => {
+      const root = document.documentElement.style;
+      // Saat di-zoom cubit, biarkan tata letak normal.
+      if (view.scale > 1.01) return ["--vvh", "--vvt"].forEach((v) => root.removeProperty(v));
+      root.setProperty("--vvh", `${view.height}px`);
+      root.setProperty("--vvt", `${view.offsetTop}px`);
+      end.current?.scrollIntoView({ block: "nearest" });
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => { view.removeEventListener("resize", fit); view.removeEventListener("scroll", fit); };
+  }, []);
+
   const set = (v: string, cursor = v.length) => {
     setValue(v);
     setCaret(cursor);
@@ -181,8 +199,8 @@ export default function Terminal({ initial }: { initial: Initial }) {
     <>
     {shell.editing && <Nano slug={shell.editing.slug} initial={shell.editing.text} readOnly={shell.editing.readOnly} onClose={(saved) => { shell.closeEditor(saved); focus(); }} />}
     {shell.pager !== null && <Less {...shell.pager} onClose={() => { shell.closePager(); focus(); }} />}
-    <main className={`flex h-dvh flex-col ${shell.crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
-      <div className="flex-1 overflow-y-auto p-4">
+    <main className={`screen flex flex-col ${shell.crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div role="log" aria-live="polite">
           {shell.log.map((l) => <div key={l.id}>{l.node}</div>)}
         </div>
@@ -222,7 +240,7 @@ export default function Terminal({ initial }: { initial: Initial }) {
         <div ref={end} />
       </div>
       {/* Keyboard HP tidak punya Tab, panah, atau Ctrl. */}
-      <div className="keys gap-2 bg-panel p-2">
+      <div className="keys shrink-0 gap-2 bg-panel p-2">
         {([["Tab", () => tab()], ["→", () => { accept(); }], ["↑", () => browse(-1)], ["↓", () => browse(1)], ["^C", interrupt]] as const).map(([name, action]) => (
           <button key={name} type="button" className="flex-1 border border-dim py-2" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); action(); input.current?.focus(); }}>{name}</button>
         ))}

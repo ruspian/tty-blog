@@ -1,6 +1,6 @@
 import { base, parent, resolve } from "../path";
 
-export type Item = { kind: "post" | "project"; slug: string; title: string; tags: string[]; draft: boolean; date: string | null; size?: number };
+export type Item = { kind: "post" | "project" | "file"; slug: string; title: string; tags: string[]; draft: boolean; date: string | null; size?: number };
 export type Entry = { name: string; path: string; item?: Item };
 
 /** Folder asli dari database ditambah dua folder virtual: projects/ dan tags/<tag>/. */

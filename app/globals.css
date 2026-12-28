@@ -30,3 +30,5 @@ body { @apply bg-bg text-fg font-mono text-sm leading-relaxed; }
 .hl-command { color: var(--color-green); } .hl-unknown { color: var(--color-pink); }
 .hl-string { color: var(--color-yellow); } .hl-operator { color: var(--color-purple); }
 .hl-option { color: var(--color-cyan); } .hl-variable { color: var(--color-orange); }
+/* Ikuti area yang tidak tertutup keyboard HP. */
+.screen { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); }

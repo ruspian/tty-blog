@@ -43,7 +43,7 @@ export default function Less({ text, numbers = false, chop = false, onClose }: P
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-bg" onKeyDown={onKey}>
+    <div className="screen z-20 flex flex-col bg-bg" onKeyDown={onKey}>
       <pre ref={view} tabIndex={0} className={`relative flex-1 overflow-auto p-4 outline-none ${chop ? "whitespace-pre" : "whitespace-pre-wrap"}`}>
         {rows.map((r, i) => <div key={i} data-row className={query && r.toLowerCase().includes(query.toLowerCase()) ? "text-yellow" : ""}>{numbers && <span className="select-none text-dim">{String(i + 1).padStart(5)}  </span>}{r || " "}</div>)}
       </pre>
