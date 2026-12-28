@@ -3,7 +3,8 @@ import { addNote, listNotes, moderate, pendingNotes, readDoc, search, sendMail, 
 import { PROFILE, WHOAMI } from "@/lib/profile";
 import { Markdown } from "../Output";
 import Neofetch from "../Neofetch";
-import { at, options } from "./util";
+import { count } from "@/lib/shell/flags";
+import { at } from "./util";
 import type { Command, Ctx, Io } from "./types";
 
 const CANCEL = ".batal";
@@ -43,12 +44,17 @@ async function write(io: Io, slug: string | null) {
 
 export const CONTENT: Command[] = [
   {
-    name: "search", usage: "search <kata>", desc: "cari isi artikel dan proyek",
+    name: "search", usage: "search [-l] [-n jumlah] <kata>", desc: "cari isi artikel dan proyek",
+    options: [["-l", "hanya nama berkas"], ["-n", "batasi jumlah hasil", "jumlah"]],
+    examples: ["search shell", "search -l -n 3 next"],
     run: async (io) => {
+      const limit = count(io, "-n", 20);
+      if (limit === null) return { err: "search: jumlah tidak valid" };
       const q = io.args.join(" ");
       if (!q) return { err: "cara pakai: search <kata>" };
-      const hits = await search(q);
+      const hits = (await search(q)).slice(0, limit);
       if (!hits.length) return { out: "tidak ada hasil", code: 1 };
+      if (io.flags.has("-l")) return { out: hits.map((h) => h.slug).join("\n") };
       return {
         out: hits.map((h) => `${h.slug}: ${h.title}\n    ${h.snippet}`).join("\n"),
         node: <div>{hits.map((h) => <div key={h.slug}><p><span className="text-yellow">{h.slug}</span> : {h.title}</p><p className="pl-4 text-dim">{h.snippet}</p></div>)}</div>,
@@ -56,16 +62,20 @@ export const CONTENT: Command[] = [
     },
   },
   {
-    name: "open", usage: "open <berkas>", desc: "buka halaman artikel di tab baru", complete: "path",
+    name: "open", usage: "open [-p] <berkas>", desc: "buka halaman artikel", complete: "path",
+    options: [["-p", "cetak alamatnya saja"]], examples: ["open hello-tty.md"],
     run: async (io) => {
       const doc = await readDoc(at(io, io.args[0] ?? ""));
       if (!doc) return { err: "cara pakai: open <berkas>" };
       const url = doc.post ? `/p/${doc.slug}` : /https:\/\/\S+$/.exec(doc.body)?.[0];
       if (!url || !doc.public) return { err: `open: ${io.args[0]}: tidak punya halaman publik` };
+      if (io.flags.has("-p")) return { out: url };
       return { node: <Link href={url} target="_blank" rel="noreferrer" className="text-cyan underline">{url}</Link> };
     },
   },
   {
+    examples: ["comment hello-tty.md"],
+    long: "Komentar tampil setelah disetujui admin. Ketik .batal atau Ctrl+C untuk batal.",
     name: "comment", usage: "comment <artikel.md>", desc: "tulis komentar", complete: "path",
     run: async (io) => {
       const doc = await readDoc(at(io, io.args[0] ?? ""));
@@ -73,24 +83,32 @@ export const CONTENT: Command[] = [
     },
   },
   {
-    name: "comments", usage: "comments <artikel.md>", desc: "baca komentar", complete: "path",
+    name: "comments", usage: "comments [-n jumlah] <artikel.md>", desc: "baca komentar", complete: "path",
+    options: [["-n", "hanya n komentar terbaru", "jumlah"]], examples: ["comments -n 5 hello-tty.md"],
     run: async (io) => {
+      const limit = count(io, "-n", 50);
+      if (limit === null) return { err: "comments: jumlah tidak valid" };
       if (!io.args[0]) return { err: "cara pakai: comments <artikel.md>" };
       const doc = await readDoc(at(io, io.args[0]));
       if (!doc?.post) return { err: `comments: ${io.args[0]}: artikel tidak ditemukan` };
-      const notes = await listNotes(doc.slug);
+      const notes = (await listNotes(doc.slug)).slice(0, limit);
       return { out: notes.length ? show(notes) : "belum ada komentar" };
     },
   },
   {
-    name: "guestbook", usage: "guestbook [sign]", desc: "buku tamu", complete: ["sign"],
+    name: "guestbook", usage: "guestbook [-n jumlah] [sign]", desc: "buku tamu", complete: ["sign"],
+    options: [["-n", "hanya n isian terbaru", "jumlah"]], examples: ["guestbook", "guestbook sign"],
     run: async (io) => {
       if (io.args[0] === "sign") return write(io, null);
-      const notes = await listNotes(null);
+      const limit = count(io, "-n", 50);
+      if (limit === null) return { err: "guestbook: jumlah tidak valid" };
+      const notes = (await listNotes(null)).slice(0, limit);
       return { out: `${notes.length ? show(notes) : "buku tamu masih kosong"}\n\nIsi dengan: guestbook sign` };
     },
   },
   {
+    long: "Tanpa argumen menampilkan antrean.",
+    examples: ["moderate", "moderate ok <id>"],
     name: "moderate", usage: "moderate [ok|rm <id>]", desc: "setujui atau hapus komentar", admin: true, complete: (args) => (args.length ? null : ["ok", "rm"]),
     run: async (io) => {
       const [action, id] = io.args;
@@ -105,11 +123,12 @@ export const CONTENT: Command[] = [
     },
   },
   {
-    name: "mail", usage: "mail <email-kamu>", desc: "kirim pesan ke saya",
+    name: "mail", usage: "mail [-s subjek] <email-kamu>", desc: "kirim pesan ke saya",
+    options: [["-s", "isi subjek langsung", "subjek"]], examples: ["mail -s 'Halo' kamu@contoh.com"],
     run: async (io) => {
-      const email = options(io.args).rest[0] ?? "";
+      const email = io.args[0] ?? "";
       if (!/^\S+@\S+\.\S+$/.test(email)) return { err: "cara pakai: mail <email-kamu>" };
-      const subject = await field(io.ctx, "Subjek:", 120);
+      const subject = io.values.get("-s")?.trim().slice(0, 120) || (await field(io.ctx, "Subjek:", 120));
       const text = subject === null ? null : await body(io.ctx);
       if (subject === null || text === null) return cancelled;
       const res = await sendMail({ email, subject, body: text });

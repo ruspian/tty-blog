@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-export default function Less({ text, onClose }: { text: string; onClose: () => void }) {
+type Props = { text: string; numbers?: boolean; chop?: boolean; onClose: () => void };
+
+export default function Less({ text, numbers = false, chop = false, onClose }: Props) {
   const view = useRef<HTMLPreElement>(null);
   const [query, setQuery] = useState("");
   const [typing, setTyping] = useState<string | null>(null);
@@ -42,8 +44,8 @@ export default function Less({ text, onClose }: { text: string; onClose: () => v
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-bg" onKeyDown={onKey}>
-      <pre ref={view} tabIndex={0} className="relative flex-1 overflow-auto whitespace-pre-wrap p-4 outline-none">
-        {rows.map((r, i) => <div key={i} data-row className={query && r.toLowerCase().includes(query.toLowerCase()) ? "text-yellow" : ""}>{r || " "}</div>)}
+      <pre ref={view} tabIndex={0} className={`relative flex-1 overflow-auto p-4 outline-none ${chop ? "whitespace-pre" : "whitespace-pre-wrap"}`}>
+        {rows.map((r, i) => <div key={i} data-row className={query && r.toLowerCase().includes(query.toLowerCase()) ? "text-yellow" : ""}>{numbers && <span className="select-none text-dim">{String(i + 1).padStart(5)}  </span>}{r || " "}</div>)}
       </pre>
       <button type="button" onClick={onClose} className="bg-fg px-4 py-1 text-left text-bg">
         {typing !== null ? `/${typing}` : "(END) q keluar · j/k Space b g G gulir · / cari · n berikutnya"}

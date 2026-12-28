@@ -179,8 +179,8 @@ export default function Terminal({ initial }: { initial: Initial }) {
 
   return (
     <>
-    {shell.editing && <Nano slug={shell.editing.slug} initial={shell.editing.text} onClose={(saved) => { shell.closeEditor(saved); focus(); }} />}
-    {shell.pager !== null && <Less text={shell.pager} onClose={() => { shell.closePager(); focus(); }} />}
+    {shell.editing && <Nano slug={shell.editing.slug} initial={shell.editing.text} readOnly={shell.editing.readOnly} onClose={(saved) => { shell.closeEditor(saved); focus(); }} />}
+    {shell.pager !== null && <Less {...shell.pager} onClose={() => { shell.closePager(); focus(); }} />}
     <main className={`flex h-dvh flex-col ${shell.crt ? "crt" : ""}`} onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true }); }}>
       <div className="flex-1 overflow-y-auto p-4">
         <div role="log" aria-live="polite">

@@ -2,7 +2,7 @@ import { tokenize, raw, type Word } from "./parse";
 import type { Vfs } from "./vfs";
 
 export type Arg = "path" | "dir" | "command" | readonly string[] | null;
-export type Spec = { desc?: string; flags?: readonly string[]; complete?: Arg | ((args: string[]) => Arg) };
+export type Spec = { desc?: string; flags?: readonly string[]; flagHints?: Readonly<Record<string, string>>; complete?: Arg | ((args: string[]) => Arg) };
 export type CompleteContext = { specs: ReadonlyMap<string, Spec>; aliases: ReadonlyMap<string, string>; vfs: Vfs; cwd: string };
 export type Choice = { line: string; cursor: number };
 /** choose(i) mengisi pilihan ke-i ke baris; dipakai menu Tab. */
@@ -44,6 +44,11 @@ function candidates(ctx: CompleteContext, before: string[], typed: string, redir
 
 const common = (list: string[]) => list.reduce((a, b) => { let i = 0; while (i < a.length && a[i]?.toLowerCase() === b[i]?.toLowerCase()) i++; return a.slice(0, i); });
 
+function flagSpec(ctx: CompleteContext, before: string[]): Spec | undefined {
+  const [first = ""] = before[0] === "sudo" ? before.slice(1) : before;
+  return ctx.specs.get(ctx.aliases.get(first)?.split(/\s+/)[0] ?? first);
+}
+
 /** Tab ala shell: lengkapi kalau unik, panjangkan sampai awalan bersama, kalau tidak bisa tampilkan pilihan. */
 export function complete(line: string, cursor: number, ctx: CompleteContext): Completion {
   const head = line.slice(0, cursor);
@@ -80,7 +85,11 @@ export function complete(line: string, cursor: number, ctx: CompleteContext): Co
   return {
     ...unchanged,
     options: found.map((c) => c.label),
-    hints: commands ? found.map((c) => ctx.specs.get(c.value)?.desc) : undefined,
+    hints: commands
+      ? found.map((c) => ctx.specs.get(c.value)?.desc)
+      : typed.startsWith("-")
+        ? found.map((c) => flagSpec(ctx, before)?.flagHints?.[c.value] ?? (c.value === "--help" ? "bantuan singkat" : undefined))
+        : undefined,
     choose: (index) => {
       const chosen = found[index];
       return chosen ? insert(chosen.value, !chosen.dir) : { line, cursor };
