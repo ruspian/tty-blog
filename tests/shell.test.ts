@@ -113,9 +113,9 @@ test("flag gabungan, bernilai, dan tidak dikenal", () => {
 test("teka-teki: kode bergantung pada kunci", () => {
   const a = buildLevels("kunci-rahasia-pertama");
   const b = buildLevels("kunci-rahasia-kedua!!");
-  assert.equal(a.length, 14);
+  assert.equal(a.length, 25);
   assert.notEqual(a[0]?.code, b[0]?.code);
-  assert.equal(new Set(a.map((l) => l.code)).size, 14);
+  assert.equal(new Set(a.map((l) => l.code)).size, 25);
 });
 test("berkas tersembunyi tidak ikut Tab", () => {
   const hidden = createVfs([item(".rahasia.md"), item("biasa.md")], []);
