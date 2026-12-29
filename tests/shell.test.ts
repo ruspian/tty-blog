@@ -4,6 +4,7 @@ import { complete, type Spec } from "../lib/shell/complete";
 import { expandAliases, expandHistory, parse, raw, tokenize } from "../lib/shell/parse";
 import { runLine, type Host } from "../lib/shell/run";
 import { createVfs, glob, type Item } from "../lib/shell/vfs";
+import { quizOf, stripQuiz } from "../lib/game/kuis";
 import { buildLevels } from "../lib/game/story";
 import { count, parseFlags, type Option } from "../lib/shell/flags";
 import { allDirs, autocd, highlight, jump, matching, suggestion } from "../lib/shell/zsh";
@@ -122,4 +123,11 @@ test("berkas tersembunyi tidak ikut Tab", () => {
   assert.equal(at("cat b"), "cat biasa.md ");
   assert.equal(at("cat r"), "cat r");
   assert.equal(at("cat ."), "cat .rahasia.md ");
+});
+test("kuis: soal dari artikel mengalahkan bawaan dan tidak ikut tampil", () => {
+  const text = "# Judul\n<!-- kuis: Apa? | ls | ls -l -->\nisi";
+  assert.deepEqual(quizOf("Linux/01-pengenalan.md", text), { question: "Apa?", answers: ["ls", "ls -l"] });
+  assert.equal(stripQuiz(text), "# Judul\nisi");
+  assert.deepEqual(quizOf("Linux/01-pengenalan.md", "isi")?.answers, ["#"]);
+  assert.equal(quizOf("lain.md", "isi"), null);
 });

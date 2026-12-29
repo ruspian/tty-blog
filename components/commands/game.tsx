@@ -7,7 +7,9 @@ const shownHints = new Map<number, number>();
 function briefing(s: State): string {
   const m = s.mission;
   if (!m) return `${s.ending}\n\nCatat namamu di papan juara: juara <nama>`;
-  return `== MISI ${m.number}/${m.total}: ${m.title} ==\n\n${m.story}\n\nTugas : ${m.goal}\nJawab : jawab <kode>    Mentok : hint`;
+  return `== MISI ${m.number}/${m.total}: ${m.title} ==\n\n${m.story}\n\nTugas : ${m.goal}\nJawab : jawab <kode>    Mentok : hint
+
+Mau latihan dari materi artikel? Ketik: kuis`;
 }
 
 export const GAME: Command[] = [

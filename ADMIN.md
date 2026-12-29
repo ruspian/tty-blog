@@ -18,3 +18,10 @@ Nama `projects` dan `tags` dipakai folder virtual.
 ## Tab
 `help` menampilkan daftar perintah; `man <perintah>` menampilkan semua flag dan contohnya.
 Ketik beberapa huruf lalu Tab: perintah, opsi, berkas, folder, tema. Kalau ada beberapa pilihan, muncul menu; Tab / Shift+Tab memutar, Enter memilih, Esc batal.
+
+## Kuis per artikel
+Perlu `GAME_SECRET`. Tambahkan baris ini di isi artikel (lewat `nano`), tidak akan tampil ke pembaca:
+
+    <!-- kuis: Perintah untuk melihat isi folder? | ls | ls -l -->
+
+Bagian pertama pertanyaan, sisanya jawaban yang diterima. Baris ini menggantikan soal bawaan artikel tersebut.
