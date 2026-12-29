@@ -24,4 +24,4 @@ Perlu `GAME_SECRET`. Tambahkan baris ini di isi artikel (lewat `nano`), tidak ak
 
     <!-- kuis: Perintah untuk melihat isi folder? | ls | ls -l -->
 
-Bagian pertama pertanyaan, sisanya jawaban yang diterima. Baris ini menggantikan soal bawaan artikel tersebut.
+Bagian pertama pertanyaan, sisanya jawaban yang diterima. Beberapa baris menjadi soal berantai sesuai urutan, dan menggantikan semua soal bawaan artikel tersebut.
