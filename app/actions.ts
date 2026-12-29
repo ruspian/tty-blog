@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { isAdmin, type Result } from "./admin";
 import { PATH } from "@/lib/path";
 import { allow, clientIp } from "@/lib/server";
-import { quizOf, stripQuiz } from "@/lib/game/kuis";
+import { quizzesOf, stripQuiz } from "@/lib/game/kuis";
 import { CHAMPION, gameCatalog, gameFiles, levels } from "@/lib/game/server";
 import { formatDate, readingTime } from "@/lib/profile";
 import type { Item } from "@/lib/shell/vfs";
@@ -55,7 +55,7 @@ export async function readDoc(input: string, count = false): Promise<Doc | null>
     const counted = count === true && !admin;
     if (counted) await db.post.update({ where: { slug }, data: { views: { increment: 1 } } });
     const meta = `${formatDate(post.createdAt)} · ${readingTime(post.content)} menit baca · ${post.views + Number(counted)} dibaca${post.draft ? " · DRAF" : ""}`;
-    const quiz = !post.draft && !!levels() && !!quizOf(slug, post.content);
+    const quiz = !post.draft && !!levels() && quizzesOf(slug, post.content).length > 0;
     return { slug, meta, body: stripQuiz(post.content), post: true, public: !post.draft, quiz };
   }
   const p = await db.project.findUnique({ where: { slug } });
