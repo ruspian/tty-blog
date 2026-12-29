@@ -4,11 +4,12 @@ import { db } from "@/lib/db";
 import { isAdmin, type Result } from "./admin";
 import { PATH } from "@/lib/path";
 import { allow, clientIp } from "@/lib/server";
-import { CHAMPION, gameCatalog, gameFiles } from "@/lib/game/server";
+import { quizOf, stripQuiz } from "@/lib/game/kuis";
+import { CHAMPION, gameCatalog, gameFiles, levels } from "@/lib/game/server";
 import { formatDate, readingTime } from "@/lib/profile";
 import type { Item } from "@/lib/shell/vfs";
 
-export type Doc = { slug: string; meta: string; body: string; post: boolean; public: boolean; raw?: boolean };
+export type Doc = { slug: string; meta: string; body: string; post: boolean; public: boolean; raw?: boolean; quiz?: boolean };
 export type Hit = { slug: string; title: string; snippet: string };
 export type Note = { id: string; name: string; body: string; date: string; on: string | null };
 
@@ -54,7 +55,8 @@ export async function readDoc(input: string, count = false): Promise<Doc | null>
     const counted = count === true && !admin;
     if (counted) await db.post.update({ where: { slug }, data: { views: { increment: 1 } } });
     const meta = `${formatDate(post.createdAt)} · ${readingTime(post.content)} menit baca · ${post.views + Number(counted)} dibaca${post.draft ? " · DRAF" : ""}`;
-    return { slug, meta, body: post.content, post: true, public: !post.draft };
+    const quiz = !post.draft && !!levels() && !!quizOf(slug, post.content);
+    return { slug, meta, body: stripQuiz(post.content), post: true, public: !post.draft, quiz };
   }
   const p = await db.project.findUnique({ where: { slug } });
   return p ? { slug, meta: "", body: `# ${p.name}\n\n${p.description}${p.url ? `\n\n${p.url}` : ""}`, post: false, public: true } : null;
@@ -75,7 +77,7 @@ export async function search(input: string): Promise<Hit[]> {
     return `${at ? "…" : ""}${flat.slice(at, at + 120)}${flat.length > at + 120 ? "…" : ""}`;
   };
   return [
-    ...posts.map((p) => ({ slug: p.slug, title: p.title, snippet: snippet(p.content) })),
+    ...posts.map((p) => ({ slug: p.slug, title: p.title, snippet: snippet(stripQuiz(p.content)) })),
     ...projects.map((p) => ({ slug: p.slug, title: p.name, snippet: snippet(p.description) })),
   ];
 }

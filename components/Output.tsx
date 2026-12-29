@@ -15,6 +15,7 @@ export function Doc({ doc }: { doc: Document }) {
     <div>
       {doc.meta && <p className="text-dim">{doc.meta}</p>}
       {doc.raw ? <pre className="whitespace-pre-wrap">{doc.body}</pre> : <Markdown source={doc.body} />}
+      {doc.quiz && <p className="text-orange">📝 Ada kuis untuk artikel ini. Ketik: kuis ~/{doc.slug}</p>}
       {doc.post && doc.public && (
         <p className="text-dim">tautan: <Link href={`/p/${doc.slug}`} className="text-cyan underline">/p/{doc.slug}</Link> · komentar: comments {doc.slug}</p>
       )}
