@@ -133,3 +133,15 @@ test("kuis: soal dari artikel mengalahkan bawaan, berurutan, dan tidak ikut tamp
   assert.equal(normalize("sudo UFW status;"), "ufw status");
   assert.equal(normalize(";"), ";");
 });
+test("kuis: soal tetap tersembunyi walau penulisannya tidak rapi", () => {
+  const cases = [
+    "<!-- kuis: Apa? | RAHASIA -->", "    <!-- kuis: Apa? | RAHASIA -->", "`<!-- kuis: Apa? | RAHASIA -->`", "- <!-- kuis: Apa? | RAHASIA -->",
+    "akhir materi. <!-- kuis: Apa? | RAHASIA -->", "<!— kuis: Apa? | RAHASIA —>", "<!-- Kuis : Apa? |\nRAHASIA -->", "<!-- kuis: Apa? | RAHASIA --> <!-- kuis: Lagi? | RAHASIA -->",
+  ];
+  for (const text of cases) {
+    assert.ok(!stripQuiz(`isi\n${text}\nakhir`).includes("RAHASIA"), text);
+    assert.deepEqual(quizzesOf("x.md", text)[0]?.answers, ["RAHASIA"], text);
+  }
+  assert.equal(stripQuiz("a\n<!-- kuis: Apa? | RAHASIA\nb"), "a\n\nb");
+  assert.equal(stripQuiz("akhir. <!-- kuis: Apa? | x -->\nlanjut"), "akhir. \nlanjut");
+});
