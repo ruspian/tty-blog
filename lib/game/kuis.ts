@@ -6,9 +6,16 @@
  */
 export type Quiz = { question: string; answers: string[] };
 
-const MARK = /^[ \t]*<!--\s*kuis:([\s\S]*?)-->[ \t]*(?:\r?\n|$)/gim;
+// Longgar dengan sengaja: di tengah kalimat, diapit backtick, atau "--" yang diubah keyboard jadi "—" tetap dikenali.
+const DASH = "(?:--|—|–)";
+const COMMENT = `\`*<!${DASH}\\s*kuis\\s*:([\\s\\S]*?)${DASH}>\`*`;
+const MARK = new RegExp(COMMENT, "gi");
+/** Baris yang isinya hanya soal (boleh diawali tanda daftar) dibuang seluruhnya. */
+const LINE = new RegExp(`^[ \\t]*(?:(?:[-*+>]|\\d+\\.)[ \\t]*)?(?:${COMMENT}[ \\t]*)+(?:\\r?\\n|$)`, "gim");
+/** Soal yang lupa ditutup tidak jadi soal, tapi jawabannya tetap tidak boleh tampil. */
+const UNCLOSED = new RegExp(`\`*<!${DASH}\\s*kuis\\s*:.*`, "gi");
 
-export const stripQuiz = (content: string) => content.replace(MARK, "");
+export const stripQuiz = (content: string) => content.replace(LINE, "").replace(MARK, "").replace(UNCLOSED, "");
 
 export const normalize = (answer: string) => answer.trim().toLowerCase().replace(/\s+/g, " ").replace(/^sudo /, "").replace(/(?<=.)\s*;+$/, "");
 
